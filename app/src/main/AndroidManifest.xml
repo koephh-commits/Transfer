@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+
+    <!-- تشغيل الشبكة المؤقتة (الهوتسبوت المحلي) -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="32"/>
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s"/>
+
+    <!-- أندرويد 10 وما دون: الملفات والداتا وOBB بدون SAF -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+    <!-- القراءة مطلوبة حتى أندرويد 12 لمتصفح الصور والفيديو والملفات الداخلي -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+
+    <!-- متصفح الصور والفيديو والموسيقى الداخلي على أندرويد 13+ -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+
+    <!-- متصفح الملفات الداخلي على أندرويد 11+: مفتاح «الوصول إلى كل الملفات» من الإعدادات (ليس منتقي ملفات) -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage"/>
+
+    <!-- الكاميرا لمسح QR فقط، فلا تمنع التثبيت على جهاز بلا كاميرا -->
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+
+    <!-- يُظهر التطبيقات القابلة للتشغيل على أندرويد 11+ بدون QUERY_ALL_PACKAGES -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
+        </intent>
+        <!-- العثور على تطبيق البلوتوث لإرسال ملف التطبيق مباشرة إليه -->
+        <intent>
+            <action android:name="android.intent.action.SEND"/>
+            <data android:mimeType="application/vnd.android.package-archive"/>
+        </intent>
+    </queries>
+
+    <application
+        android:name="com.mwmods.transfer.android.TransferApp"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:requestLegacyExternalStorage="true"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Transfer">
+
+        <!-- singleTask: المشاركة من تطبيق آخر تصل إلى النسخة المفتوحة (onNewIntent) بدل أن تنشئ نسخة ثانية داخل مهمة ذلك التطبيق -->
+        <activity
+            android:name="com.mwmods.transfer.android.MainActivity"
+            android:theme="@style/Theme.App.Starting"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+
+            <!-- يظهر التطبيق في قائمة «مشاركة» لأي ملف (ملفات الهاتف، المعرض...) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="*/*"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="*/*"/>
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name="com.mwmods.transfer.android.TransferService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"/>
+
+        <!-- نقل داتا وOBB المستلمة إلى مجلد التطبيق بعد تثبيته، مع شريط تقدم -->
+        <service
+            android:name="com.mwmods.transfer.android.DataMoveService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"/>
+
+        <receiver
+            android:name="com.mwmods.transfer.android.InstallResultReceiver"
+            android:exported="false"/>
+
+        <!-- مشاركة ملف التطبيق نفسه، وفتح/مشاركة الملفات المستلمة من المكتبة -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths"/>
+        </provider>
+
+        <!-- شاشة مسح QR من المكتبة: تتبع اتجاه الجهاز بدل الوضع الأفقي الإجباري -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="fullSensor"
+            tools:replace="android:screenOrientation"/>
+    </application>
+</manifest>

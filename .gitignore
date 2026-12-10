@@ -1,0 +1,22 @@
+# أسرار: لا تُرفع أبدًا
+keystore.properties
+*.keystore
+*.jks
+*.p12
+
+# ملفات البناء
+.gradle/
+build/
+local.properties
+*.apk
+*.aab
+*.zip
+*.log
+
+# المحررات
+.idea/
+*.iml
+.DS_Store
+
+# سكربت الإعداد لمرة واحدة (يبقى في Cloud Shell فقط)
+github-setup.sh

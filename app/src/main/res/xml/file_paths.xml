@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- نسخة مؤقتة من ملف التطبيق للإرسال عبر البلوتوث أو أي تطبيق مشاركة -->
+    <cache-path name="share" path="share/"/>
+    <!-- أندرويد 9 وما دون: فتح ومشاركة الملفات المستلمة من المكتبة (Download/<اسم التطبيق>/...) -->
+    <external-path name="downloads" path="Download/"/>
+</paths>

@@ -1,0 +1,751 @@
+package com.mwmods.transfer.android
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
+import android.text.format.Formatter
+import androidx.core.app.NotificationCompat
+import com.mwmods.transfer.core.AskWhy
+import com.mwmods.transfer.core.AutoAccept
+import com.mwmods.transfer.core.BrowserClient
+import com.mwmods.transfer.core.BrowserEvent
+import com.mwmods.transfer.core.BrowserServer
+import com.mwmods.transfer.core.DataAccessPolicy
+import com.mwmods.transfer.core.GroupKind
+import com.mwmods.transfer.core.GroupOffer
+import com.mwmods.transfer.core.HandshakeException
+import com.mwmods.transfer.core.Meta
+import com.mwmods.transfer.core.Protocol
+import com.mwmods.transfer.core.SecureChannelException
+import com.mwmods.transfer.core.SessionGuest
+import com.mwmods.transfer.core.SessionHost
+import com.mwmods.transfer.core.SessionLink
+import com.mwmods.transfer.core.SessionListener
+import com.mwmods.transfer.core.TransferResult
+import com.mwmods.transfer.core.VersionMismatchException
+import com.mwmods.transfer.core.isRetryable
+import java.io.EOFException
+import java.io.File
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+
+/**
+ * Start with ContextCompat.startForegroundService(intent with ACTION_SEND or ACTION_RECEIVE).
+ * Cancel with a plain startService(ACTION_CANCEL). Progress and results go through TransferSession.
+ */
+class TransferService : Service() {
+
+    private var worker: Thread? = null
+    @Volatile private var sessionHost: SessionHost? = null
+    @Volatile private var sessionGuest: SessionGuest? = null
+    @Volatile private var lastResult: TransferResult? = null
+    /** Apps received during this connection, so their install buttons stay on screen across batches. */
+    private val sessionApps = ArrayList<ReceivedApp>()
+    @Volatile private var senderNetwork: SenderNetwork? = null
+    @Volatile private var joiner: WifiJoiner? = null
+    @Volatile private var browserStop: CountDownLatch? = null
+    @Volatile private var userCancelled = false
+    @Volatile private var peerGone = false
+    /** A round broke and has not been carried on yet (guarded by [listenerLock]). */
+    private var interrupted = false
+    /** The other phone is out of reach right now (guarded by [listenerLock]). */
+    private var peerLost = false
+    private var lastDoneBytes = 0L
+    private var lastTotalBytes = 0L
+    private val listenerLock = Any()
+    @Volatile private var role = Role.SEND
+    private var lastNotifyMs = 0L
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_SEND -> begin(Role.SEND)
+            ACTION_RECEIVE -> begin(Role.RECEIVE)
+            ACTION_BROWSER -> begin(Role.SEND, browser = true)
+            ACTION_CANCEL -> cancel()
+            else -> stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        CrashLog.service(false)
+        sessionHost?.cancel()
+        sessionGuest?.cancel()
+        releaseNetwork()
+        releaseLocks()
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------------ lifecycle
+
+    private fun begin(newRole: Role, browser: Boolean = false) {
+        // startForegroundService() obliges us to call startForeground() quickly, so do it first
+        role = newRole
+        enterForeground()
+        CrashLog.service(true)
+        if (worker?.isAlive == true) return
+
+        userCancelled = false
+        acquireLocks()
+        worker = thread(name = "transfer-$newRole") {
+            try {
+                when {
+                    browser -> runBrowser()
+                    newRole == Role.SEND -> runSend()
+                    else -> runReceive()
+                }
+            } catch (e: Throwable) {
+                fail(e)
+            } finally {
+                releaseNetwork()
+                releaseLocks()
+                leaveForeground()
+                stopSelf()
+            }
+        }
+    }
+
+    private fun cancel() {
+        userCancelled = true
+        sessionHost?.cancel()
+        sessionGuest?.cancel()
+        TransferSession.accept(emptyList())   // unblocks a pending "what do you want to receive?" screen
+        browserStop?.countDown()
+        if (worker?.isAlive != true) {
+            leaveForeground()
+            stopSelf()
+        }
+    }
+
+    private fun fail(e: Throwable) {
+        if (!userCancelled) CrashLog.error("فشل النقل", e)   // kept in the diagnostics log: the reason is not always visible
+        if (userCancelled) {
+            TransferSession.reset()
+        } else if (e is NetworkProblem) {
+            TransferSession.post(TransferState.Failed(e.message ?: "تعذّر تجهيز الاتصال", e.fix))
+        } else {
+            TransferSession.post(TransferState.Failed(describe(e)))
+        }
+    }
+
+    private fun describe(e: Throwable): String = when (e) {
+        is VersionMismatchException -> "إصدار التطبيق على الجهاز الآخر مختلف. حدّث التطبيق على الجهازين إلى آخر نسخة ثم أعد المحاولة"
+        is HandshakeException -> "رمز الاتصال غير صحيح، أو أن الجهاز الآخر رفض الاتصال"
+        is SecureChannelException -> "فشل التحقق الأمني من البيانات المستلمة"
+        is SocketTimeoutException -> "انتهت مهلة الاتصال"
+        is ConnectException, is NoRouteToHostException -> "تعذّر الوصول إلى الجهاز الآخر، تأكد أنهما على نفس الشبكة"
+        is EOFException, is SocketException -> "انقطع الاتصال بالجهاز الآخر"
+        else -> e.message ?: e.javaClass.simpleName
+    }
+
+    // ------------------------------------------------------------------ send / receive
+
+    private fun runSend() {
+        val groups = TransferSession.pendingSend
+        if (groups.isEmpty()) {
+            TransferSession.post(TransferState.Failed("لم يتم اختيار أي شيء للإرسال"))
+            return
+        }
+
+        // 1) a network the other phone can reach: the current Wi-Fi, or a private hotspot we start ourselves
+        TransferSession.post(TransferState.Preparing("جارٍ تجهيز الاتصال…"))
+        updateNotification("جارٍ تجهيز الاتصال…", -1)
+        val network = SenderNetwork(applicationContext)
+        senderNetwork = network
+        val ready = network.prepare { status ->
+            TransferSession.post(TransferState.Preparing(status))
+            updateNotification(status, -1)
+        }
+
+        // 2) listen, and show the QR code (address + secret code + Wi-Fi name/password when we made one).
+        // The connection then stays open: this phone can also receive, and send more, without a new scan.
+        val token = Protocol.newToken()
+        val resolver = AndroidDestinationResolver(applicationContext, resumable = true)
+        resolver.prepare()   // forgets only what is more than a day old: a transfer that broke can still be continued
+        startNewSession()
+        val host = SessionHost(token, groups, resolver, userChooser(), sessionListener(resolver))
+        sessionGuest = null
+        sessionHost = host
+        // batches that did not get through when the previous connection ended follow the first one
+        val rest = TransferSession.restartExtra
+        TransferSession.restartExtra = emptyList()
+        rest.forEach { host.send(it) }
+        val port = host.start()
+        TransferSession.post(TransferState.WaitingForReceiver(SessionLink(ready.host, port, token, ready.wifi)))
+        updateNotification("بانتظار الجهاز الآخر…", -1)
+
+        TransferSession.moreSender = { more ->
+            host.send(more)
+            publishQueued()
+        }
+        TransferSession.retrier = { host.retry() }
+        try {
+            host.run()
+        } finally {
+            TransferSession.moreSender = null
+            TransferSession.retrier = null
+            TransferSession.postQueued(0)
+            TransferSession.unsentBatches = if (userCancelled) emptyList() else host.unsentBatches()
+        }
+        if (userCancelled) TransferSession.reset()
+    }
+
+    /**
+     * Browser mode: serve a web page for people without the app, until the owner stops it.
+     * Needs the same kind of network as a normal send (existing Wi-Fi, or our private hotspot).
+     */
+    private fun runBrowser() {
+        val files = TransferSession.pendingBrowserFiles
+        val acceptUploads = TransferSession.pendingBrowserUploads
+        if (files.isEmpty() && !acceptUploads) {
+            TransferSession.post(TransferState.Failed("لم يتم اختيار أي شيء للمشاركة"))
+            return
+        }
+
+        TransferSession.post(TransferState.Preparing("جارٍ تجهيز الاتصال…"))
+        updateNotification("جارٍ تجهيز الاتصال…", -1)
+        val network = SenderNetwork(applicationContext)
+        senderNetwork = network
+        val ready = network.prepare { status ->
+            TransferSession.post(TransferState.Preparing(status))
+            updateNotification(status, -1)
+        }
+
+        val uploadSink = if (acceptUploads) {
+            AndroidDestinationResolver(applicationContext)
+                .sinkFor(GroupOffer(0, GroupKind.FILE, "", emptyMap(), emptyList()))
+        } else {
+            null
+        }
+        if (acceptUploads && uploadSink == null && files.isEmpty()) {
+            throw NetworkProblem("اسمح للتطبيق بالوصول إلى التخزين لاستلام الملفات", NetworkFix.APP_SETTINGS)
+        }
+        // sharing still works without storage access; only receiving needs it
+        val uploadsOff = acceptUploads && uploadSink == null
+
+        val token = Protocol.newBrowserToken()
+        val holder = AtomicReference<BrowserServer?>(null)
+        val urlRef = AtomicReference("")
+        val lastActivity = AtomicReference<String?>(if (uploadsOff) "الاستلام متوقف: اسمح للتطبيق بالوصول إلى التخزين" else null)
+
+        fun publish() {
+            val running = holder.get() ?: return
+            val devices = running.snapshot()
+                .filter { it.state != BrowserClient.State.DENIED }
+                .map { BrowserDevice(it.id, it.ip, it.userAgent, it.state, it.downloaded.get(), it.uploaded.get()) }
+            TransferSession.post(
+                TransferState.BrowserSharing(
+                    url = urlRef.get(),
+                    wifi = ready.wifi,
+                    canDownload = running.fileCount() > 0,
+                    canUpload = uploadSink != null,
+                    devices = devices,
+                    activity = lastActivity.get(),
+                    offered = running.offeredNames()
+                )
+            )
+        }
+
+        val server = BrowserServer(token, files, uploadSink, object : BrowserServer.Listener {
+            override fun onJoinRequest(client: BrowserClient) = publish()
+
+            override fun onClientChanged(client: BrowserClient) = publish()
+
+            override fun onEvent(client: BrowserClient, event: BrowserEvent) {
+                lastActivity.set(describeEvent(event))
+                publish()
+            }
+        })
+        holder.set(server)
+
+        val stop = CountDownLatch(1)
+        browserStop = stop
+        try {
+            val port = server.start(8080)
+            urlRef.set("http://" + ready.host + ":" + port + "/" + token + "/")
+            TransferSession.browserDecider = { id, allow -> server.decide(id, allow) }
+            TransferSession.browserAdder = { more ->
+                server.addFiles(more)
+                publish()
+            }
+            publish()
+            updateNotification("المشاركة عبر المتصفح تعمل", -1)
+            stop.await()
+        } finally {
+            TransferSession.browserDecider = null
+            TransferSession.browserAdder = null
+            server.stop()
+        }
+        TransferSession.reset()
+    }
+
+    private fun describeEvent(event: BrowserEvent): String = when (event) {
+        is BrowserEvent.Downloading -> "جارٍ إرسال «" + event.name + "» " + percentOf(event.done, event.total) + "%"
+        is BrowserEvent.Downloaded -> "تم إرسال «" + event.name + "»"
+        is BrowserEvent.Uploading -> "جارٍ استلام «" + event.name + "» " + percentOf(event.done, event.total) + "%"
+        is BrowserEvent.Uploaded -> "تم استلام «" + event.name + "»"
+        is BrowserEvent.Failed -> "تعذّر «" + event.name + "»: " + event.reason
+    }
+
+    private fun percentOf(done: Long, total: Long): Int = if (total > 0) (done * 100 / total).toInt() else 100
+
+    private fun runReceive() {
+        val link = TransferSession.pendingReceive
+        if (link == null) {
+            TransferSession.post(TransferState.Failed("لا يوجد رمز اتصال"))
+            return
+        }
+        val wifi = link.wifi
+        if (wifi != null) {
+            val tip = if (Build.VERSION.SDK_INT >= 29) "إذا ظهرت نافذة من أندرويد اضغط «اتصال»" else null
+            TransferSession.post(TransferState.Preparing("الاتصال بشبكة المرسل…", tip))
+            updateNotification("الاتصال بشبكة المرسل…", -1)
+            val j = WifiJoiner(applicationContext)
+            joiner = j
+            val connected = try {
+                j.join(wifi, link.host)
+            } catch (e: NetworkProblem) {
+                throw e
+            } catch (e: Exception) {
+                false
+            }
+            if (!connected) {
+                throw NetworkProblem(
+                    "تعذّر الاتصال بشبكة المرسل. تأكد أن الواي فاي يعمل ثم أعد المحاولة",
+                    if (WifiHelper.isWifiOn(applicationContext)) NetworkFix.NONE else NetworkFix.WIFI_PANEL
+                )
+            }
+        }
+
+        val resolver = AndroidDestinationResolver(applicationContext, resumable = true)
+        resolver.prepare()   // forgets only what is more than a day old: a transfer that broke can still be continued
+        startNewSession()
+
+        val guest = SessionGuest(
+            link, resolver, userChooser(), sessionListener(resolver),
+            retryPolicy = AppSettings.load(applicationContext).retryPolicy()
+        )
+        sessionHost = null
+        sessionGuest = guest
+        role = Role.RECEIVE
+        // what this phone wanted to send and did not get through before the connection was lost
+        val again = TransferSession.restartPush
+        TransferSession.restartPush = emptyList()
+        again.forEach { guest.send(it) }
+
+        // This phone can receive what the other one sends, and send back, until someone ends the connection.
+        // "Send" is allowed from the very first screen (before anything arrives, and while receiving): the
+        // batch is queued and starts when the transfer in progress is over. Set before the screen appears.
+        TransferSession.moreSender = { more ->
+            guest.send(more)
+            publishQueued()
+        }
+        TransferSession.retrier = { guest.retry() }
+        TransferSession.post(TransferState.Running(Role.RECEIVE, 0, 0))
+        updateNotification("جارٍ الاتصال…", -1)
+        try {
+            guest.run()
+        } finally {
+            TransferSession.moreSender = null
+            TransferSession.retrier = null
+            TransferSession.postQueued(0)
+            TransferSession.unsentBatches = if (userCancelled) emptyList() else guest.unsentBatches()
+        }
+        if (userCancelled) TransferSession.reset()
+    }
+
+    // ------------------------------------------------------------------ two-way session helpers
+
+    private fun startNewSession() {
+        lastResult = null
+        peerGone = false
+        synchronized(listenerLock) {
+            interrupted = false
+            peerLost = false
+            lastDoneBytes = 0L
+            lastTotalBytes = 0L
+        }
+        synchronized(sessionApps) { sessionApps.clear() }
+    }
+
+    /** Tells the screen how many batches wait for their turn (this phone's own, not started yet). */
+    private fun publishQueued() {
+        TransferSession.postQueued(sessionHost?.pendingSends() ?: sessionGuest?.pendingSends() ?: 0)
+    }
+
+    /**
+     * What the other phone offers. Normally the "what do you want to receive?" screen asks the user. With "receive by
+     * itself" on (settings) the offer is accepted at once, except what still needs the user's word (see [AutoAccept]).
+     * The setting is read at every offer, so turning it on or off during a connection counts for the next batch.
+     */
+    private fun userChooser(): (List<GroupOffer>) -> Collection<Int> = { offers ->
+        val settings = AppSettings.load(applicationContext)
+        val free = freeStorageBytes()
+        val decision = AutoAccept.decide(
+            offers = offers,
+            enabled = settings.autoReceive,
+            includeApps = settings.autoReceiveApps,
+            canReceive = { canReceiveHere(it) },
+            freeBytes = free
+        )
+        if (decision.ask.isEmpty()) {
+            decision.accepted
+        } else {
+            val note = when (decision.why) {
+                AskWhy.APPS ->
+                    "الاستلام التلقائي مفعّل: الملفات العادية تُستلم مباشرة بعد قرارك هنا، أما التطبيقات وبيانات " +
+                        "الألعاب فتحتاج موافقتك (يمكنك تغيير ذلك من الإعدادات)."
+                AskWhy.SPACE ->
+                    "لم يبدأ الاستلام التلقائي لأن المساحة الفارغة على هاتفك (" + Formatter.formatFileSize(this, free) +
+                        ") قد لا تكفي لهذه الملفات. اختر ما تريد استلامه."
+                else -> null
+            }
+            decision.accepted + TransferSession.askUser(decision.ask, Protocol.USER_DECISION_TIMEOUT_MS - 10_000L, note)
+        }
+    }
+
+    /** Game data does not work on every Android version; those groups are shown as unavailable and never received. */
+    private fun canReceiveHere(offer: GroupOffer): Boolean =
+        !(offer.kind == GroupKind.APP_DATA || offer.kind == GroupKind.OBB) ||
+            DataAccessPolicy.isSupported(Build.VERSION.SDK_INT, offer.kind)
+
+    private fun appsSnapshot(): List<ReceivedApp> = synchronized(sessionApps) { sessionApps.toList() }
+
+    private fun rememberReceivedApps(
+        resolver: AndroidDestinationResolver,
+        offers: List<GroupOffer>,
+        result: TransferResult
+    ): List<ReceivedApp> {
+        val found = offers
+            .filter { it.kind == GroupKind.APP && it.id in result.acceptedGroupIds }
+            .mapNotNull { group ->
+                // one corrupt split makes the whole app uninstallable, so it is not offered
+                if (result.failed.any { it.groupId == group.id }) return@mapNotNull null
+                val files = group.files.map { File(resolver.stagingDir, it.relPath) }
+                // name and icon came with the offer; an older sender, or an icon that did not fit, is made up for
+                // by reading them from the APK that just arrived
+                var icon = group.meta[Meta.ICON]
+                var label = group.meta[Meta.LABEL]?.takeIf { it.isNotBlank() }
+                var versionName = group.meta[Meta.VERSION_NAME]
+                if (icon == null || label == null) {
+                    val base = files.firstOrNull { it.name.equals("base.apk", true) }
+                        ?: files.firstOrNull { it.name.endsWith(".apk", true) }
+                    val read = base?.let { AppIcons.readApk(applicationContext, it) }
+                    if (read != null) {
+                        icon = icon ?: read.icon
+                        label = label ?: read.label
+                        versionName = versionName ?: read.versionName
+                    }
+                }
+                ReceivedApp(
+                    packageName = group.meta[Meta.PACKAGE].orEmpty(),
+                    label = label ?: group.title,
+                    apkFiles = files,
+                    icon = icon,
+                    versionName = versionName,
+                    versionCode = group.meta[Meta.VERSION_CODE]?.toLongOrNull() ?: 0L
+                )
+            }
+        synchronized(sessionApps) {
+            for (app in found) {
+                sessionApps.removeAll { it.packageName == app.packageName }
+                sessionApps.add(app)
+            }
+        }
+        return found
+    }
+
+    /**
+     * Game data / OBB that waited in the app's own folder and arrived complete may now be moved: they get their
+     * marker, and DataMover moves them as soon as their app is installed (right away when it already is).
+     */
+    private fun markWaitingData(resolver: AndroidDestinationResolver, offers: List<GroupOffer>, result: TransferResult) {
+        var any = false
+        for (group in offers) {
+            val area = DataArea.of(group.kind) ?: continue
+            if (group.id !in result.acceptedGroupIds || result.failed.any { it.groupId == group.id }) continue
+            val pkg = group.meta[Meta.PACKAGE].orEmpty()
+            if (PendingData.keyOf(area, pkg) !in resolver.stagedData) continue
+            PendingData.markComplete(applicationContext, area, pkg, group.meta[Meta.LABEL] ?: group.title)
+            any = true
+        }
+        if (any) DataMover.refresh(applicationContext)
+    }
+
+    /**
+     * Callbacks come from several session threads. They run one at a time, and nothing is shown after the
+     * other phone left: a late progress or failure of a round that was cut by the departure must not turn
+     * "the other phone left" back into a transfer screen.
+     */
+    private fun sessionListener(resolver: AndroidDestinationResolver): SessionListener = object : SessionListener {
+        override fun onRoundStarted(sending: Boolean) {
+            synchronized(listenerLock) {
+                if (peerGone) return
+                interrupted = false
+                role = if (sending) Role.SEND else Role.RECEIVE
+                TransferSession.post(TransferState.Running(role, 0, 0))
+                publishQueued()
+            }
+        }
+
+        override fun onProgress(sending: Boolean, doneBytes: Long, totalBytes: Long) {
+            synchronized(listenerLock) {
+                if (peerGone) return
+                role = if (sending) Role.SEND else Role.RECEIVE
+                lastDoneBytes = doneBytes
+                lastTotalBytes = totalBytes
+                TransferSession.post(TransferState.Running(role, doneBytes, totalBytes))
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastNotifyMs >= 1_000) {
+                    lastNotifyMs = now
+                    val percent = if (totalBytes > 0) (doneBytes * 100 / totalBytes).toInt() else -1
+                    updateNotification(if (sending) "جارٍ الإرسال…" else "جارٍ الاستلام…", percent)
+                }
+            }
+        }
+
+        override fun onRoundFinished(sending: Boolean, result: TransferResult, offers: List<GroupOffer>) {
+            synchronized(listenerLock) {
+                if (peerGone) return
+                interrupted = false
+                if (!sending) {
+                    val found = rememberReceivedApps(resolver, offers, result)
+                    AppLibrary.saveAsync(applicationContext, found)   // so the apps also show in the Library
+                    markWaitingData(resolver, offers, result)
+                }
+                lastResult = result
+                lastDoneBytes = 0L
+                lastTotalBytes = 0L
+                role = if (sending) Role.SEND else Role.RECEIVE
+                TransferSession.post(TransferState.Finished(role, result, appsSnapshot(), sessionOpen = true))
+                publishQueued()
+                updateNotification("الاتصال قائم، يمكنك إرسال أو استلام المزيد", -1)
+            }
+        }
+
+        /** The round broke and this phone tries again by itself in [delayMs]: what arrived is kept. */
+        override fun onRoundRetrying(sending: Boolean, error: Throwable, attempt: Int, maxAttempts: Int, delayMs: Long) {
+            synchronized(listenerLock) {
+                if (peerGone) return
+                interrupted = true
+                role = if (sending) Role.SEND else Role.RECEIVE
+                TransferSession.post(
+                    TransferState.Interrupted(
+                        role, InterruptKind.AUTO, describe(error), attempt, maxAttempts,
+                        nextTryAtMs = SystemClock.elapsedRealtime() + delayMs,
+                        doneBytes = lastDoneBytes, totalBytes = lastTotalBytes
+                    )
+                )
+                updateNotification("انقطع النقل، ستُعاد المحاولة تلقائياً…", -1)
+            }
+        }
+
+        override fun onRoundFailed(sending: Boolean, error: Throwable) {
+            synchronized(listenerLock) {
+                if (peerGone) return
+                role = if (sending) Role.SEND else Role.RECEIVE
+                if (isRetryable(error)) {
+                    interrupted = true
+                    // The phone that shows the code cannot dial: it waits for the other one to ask again by itself
+                    // (kind AUTO without a countdown). The phone that scanned has used its automatic tries: the
+                    // user decides (kind MANUAL).
+                    val waiting = sessionHost != null
+                    TransferSession.post(
+                        TransferState.Interrupted(
+                            role, if (waiting) InterruptKind.AUTO else InterruptKind.MANUAL, describe(error),
+                            doneBytes = lastDoneBytes, totalBytes = lastTotalBytes
+                        )
+                    )
+                    updateNotification("انقطع النقل", -1)
+                } else {
+                    interrupted = false
+                    TransferSession.post(
+                        TransferState.Finished(
+                            role, TransferResult(emptySet(), emptyList()), appsSnapshot(),
+                            sessionOpen = true, note = describe(error)
+                        )
+                    )
+                }
+                publishQueued()
+            }
+        }
+
+        /** The control connection to the other phone is gone (Wi-Fi dropped, phone asleep...): the app looks for it. */
+        override fun onPeerLost() {
+            synchronized(listenerLock) {
+                if (peerGone) return
+                peerLost = true
+                TransferSession.post(
+                    TransferState.Interrupted(
+                        role, InterruptKind.PEER_LOST, "فُقد الاتصال بالجهاز الآخر",
+                        doneBytes = lastDoneBytes, totalBytes = lastTotalBytes
+                    )
+                )
+                updateNotification("فُقد الاتصال، جارٍ البحث عن الجهاز الآخر…", -1)
+            }
+        }
+
+        override fun onPeerBack() {
+            synchronized(listenerLock) {
+                if (peerGone) return
+                peerLost = false
+                val done = lastResult
+                if (interrupted) {
+                    // the broken batch starts again in a moment (and goes on from where it stopped)
+                    TransferSession.post(
+                        TransferState.Interrupted(
+                            role, InterruptKind.AUTO, "عاد الاتصال، جارٍ استكمال النقل",
+                            doneBytes = lastDoneBytes, totalBytes = lastTotalBytes
+                        )
+                    )
+                } else if (done != null) {
+                    TransferSession.post(TransferState.Finished(role, done, appsSnapshot(), sessionOpen = true))
+                } else {
+                    TransferSession.post(TransferState.Running(role, 0, 0))
+                }
+                updateNotification("عاد الاتصال", -1)
+            }
+        }
+
+        override fun onPeerGone() {
+            synchronized(listenerLock) {
+                peerGone = true
+                if (userCancelled) return
+                TransferSession.postQueued(0)
+
+                // What did not get through can be carried on: a phone that scanned connects again; the phone that
+                // showed the code shows a new one for the rest. What already arrived is not sent twice.
+                val unsentHere = (sessionHost?.unsentBatches() ?: sessionGuest?.unsentBatches()).orEmpty()
+                TransferSession.unsentBatches = unsentHere
+                val restart = when {
+                    sessionHost != null -> if (unsentHere.isNotEmpty()) RestartKind.RESEND else RestartKind.NONE
+                    interrupted || unsentHere.isNotEmpty() -> RestartKind.RECONNECT
+                    else -> RestartKind.NONE
+                }
+                val note = when {
+                    peerLost || interrupted -> "انقطع الاتصال بالجهاز الآخر ولم يعد"
+                    else -> "غادر الجهاز الآخر وانتهى الاتصال"
+                }
+                TransferSession.post(
+                    TransferState.Finished(
+                        role, lastResult ?: TransferResult(emptySet(), emptyList()), appsSnapshot(),
+                        sessionOpen = false, note = note, restart = restart
+                    )
+                )
+            }
+        }
+    }
+
+    /** Stops our hotspot / leaves the sender's Wi-Fi and gives the phone back its normal network. */
+    private fun releaseNetwork() {
+        senderNetwork?.release()
+        senderNetwork = null
+        joiner?.leave()
+        joiner = null
+    }
+
+    // ------------------------------------------------------------------ notification
+
+    private fun enterForeground() {
+        ensureChannel()
+        val notification = buildNotification("جارٍ التحضير…", -1)
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun leaveForeground() {
+        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else stopForeground(true)
+    }
+
+    private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "نقل الملفات", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+    }
+
+    private fun updateNotification(text: String, percent: Int) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(NOTIFICATION_ID, buildNotification(text, percent))
+    }
+
+    private fun immutableFlags(): Int =
+        if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        else PendingIntent.FLAG_UPDATE_CURRENT
+
+    private fun buildNotification(text: String, percent: Int): Notification {
+        val open = packageManager.getLaunchIntentForPackage(packageName)
+            ?.let { PendingIntent.getActivity(this, 0, it, immutableFlags()) }
+        val cancel = PendingIntent.getService(
+            this, 1, Intent(this, TransferService::class.java).setAction(ACTION_CANCEL), immutableFlags()
+        )
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(if (role == Role.SEND) android.R.drawable.stat_sys_upload else android.R.drawable.stat_sys_download)
+            .setContentTitle("نقل الملفات")
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open)
+            .addAction(0, "إلغاء", cancel)
+        if (percent >= 0) builder.setProgress(100, percent, false) else builder.setProgress(0, 0, true)
+        return builder.build()
+    }
+
+    // ------------------------------------------------------------------ locks
+
+    @Suppress("DEPRECATION")
+    private fun acquireLocks() {
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        wifiLock = wifi?.createWifiLock(mode, "transfer:wifi")?.also {
+            it.setReferenceCounted(false)
+            it.acquire()
+        }
+        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "transfer:cpu").also {
+            it.setReferenceCounted(false)
+            it.acquire(2 * 60 * 60 * 1000L)
+        }
+    }
+
+    private fun releaseLocks() {
+        wifiLock?.let { if (it.isHeld) it.release() }
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wifiLock = null
+        wakeLock = null
+    }
+
+    companion object {
+        const val ACTION_SEND = "com.mwmods.transfer.SEND"
+        const val ACTION_RECEIVE = "com.mwmods.transfer.RECEIVE"
+        const val ACTION_BROWSER = "com.mwmods.transfer.BROWSER"
+        const val ACTION_CANCEL = "com.mwmods.transfer.CANCEL"
+        private const val CHANNEL_ID = "transfer"
+        private const val NOTIFICATION_ID = 4711
+    }
+}

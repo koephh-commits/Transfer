@@ -92,6 +92,11 @@
 افتح المجلد في Android Studio (JDK 17 أو أحدث)، أو شغّل `gradle assembleDebug` (Gradle 8.10.2 وAndroid SDK 35).
 تُبنى نسخ APK للإصدارات تلقائياً عبر GitHub Actions عند رفع وسم مثل `vX.Y.Z`، وتظهر في صفحة الإصدارات.
 
+## المساهمون
+
+- MWMods: المطوّر
+- [Claude](https://claude.com) (من Anthropic): مساعد ذكاء اصطناعي، ساعد في التطوير
+
 ## الترخيص
 
 حقوق النشر (C) MWMods.

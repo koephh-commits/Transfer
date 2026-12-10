@@ -98,6 +98,11 @@ Open the folder in Android Studio (JDK 17+), or run `gradle assembleDebug` (Grad
 
 Release APKs are built by GitHub Actions when a tag such as `vX.Y.Z` is pushed, and appear on the Releases page.
 
+## Contributors
+
+- MWMods: developer
+- [Claude](https://claude.com) (Anthropic): AI assistant, helped with development
+
 ## License
 
 Copyright (C) MWMods.

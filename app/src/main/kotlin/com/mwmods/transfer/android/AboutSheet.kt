@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) MWMods
+
 package com.mwmods.transfer.android
 
 import android.content.Context
@@ -224,7 +227,7 @@ internal fun AboutSheet(onDismiss: () -> Unit) {
                 // --- Copyright ---
                 Spacer(Modifier.height(24.dp))
                 Text(
-                    "© $year MWMods — برنامج حر بترخيص GPL-3.0-or-later",
+                    "© $year MWMods — برنامج حر (GPL-3.0)",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

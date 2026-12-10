@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) MWMods
+
 package com.mwmods.transfer.android
 
 import androidx.compose.foundation.layout.Box

@@ -48,6 +48,14 @@ SRC_ROOT="$(dirname "$(dirname "$KOTLIN_DIR")")"
 rm -rf "$REPO_DIR/app/src"
 cp -a "$SRC_ROOT" "$REPO_DIR/app/src"
 
+# الملفات التي في جذر الأرشيف (الترخيص والـ README والإشعارات) تُنسخ أيضًا إن وُجدت
+ARCHIVE_ROOT="$(dirname "$(dirname "$SRC_ROOT")")"
+for DOC in LICENSE README.md README.ar.md THIRD_PARTY_NOTICES.md; do
+  if [ -f "$ARCHIVE_ROOT/$DOC" ]; then
+    cp -f "$ARCHIVE_ROOT/$DOC" "$REPO_DIR/$DOC"
+  fi
+done
+
 # ---------- 4) نقل رقم الإصدار من الأرشيف إلى app/build.gradle.kts ----------
 SRC_GRADLE=$(find "$TMP" -name build.gradle.kts -path "*/app/*" -print -quit 2>/dev/null || true)
 VCODE=""

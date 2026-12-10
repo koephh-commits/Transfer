@@ -94,10 +94,14 @@
 
 ## الترخيص
 
-حقوق النشر (C) MWMods. جميع الحقوق محفوظة.
+حقوق النشر (C) MWMods.
+
+Transfer برنامج حر: يمكنك إعادة توزيعه و/أو تعديله وفق شروط [رخصة جنو العمومية](LICENSE) (GNU GPL) كما نشرتها مؤسسة
+البرمجيات الحرة، الإصدار 3 من الرخصة أو (حسب رغبتك) أي إصدار أحدث (المعرّف: `GPL-3.0-or-later`). يُوزَّع على أمل أن
+يكون مفيدًا، لكن بدون أي ضمان، ولا حتى الضمان الضمني للتسويق أو الملاءمة لغرض معيّن. النص الكامل في ملف [LICENSE](LICENSE).
 
 يستخدم التطبيق: [ZXing](https://github.com/zxing/zxing) و[ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded)
-وAndroidX وJetpack Compose وMaterial Components وKotlin coroutines، وكلها بترخيص Apache-2.0. وراجع رخصة كل مشروع للتفاصيل.
+وAndroidX وJetpack Compose وMaterial Components وKotlin coroutines، وكلها بترخيص Apache-2.0 المتوافق مع رخصة GPL الإصدار 3. والقائمة الكاملة في [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)، وراجع رخصة كل مشروع للتفاصيل.
 
 ## المساهمة
 

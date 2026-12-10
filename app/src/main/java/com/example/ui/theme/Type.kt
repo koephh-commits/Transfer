@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) MWMods
+
 package com.example.ui.theme
 
 import androidx.compose.material3.Typography

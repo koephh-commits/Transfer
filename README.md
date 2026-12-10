@@ -100,15 +100,22 @@ Release APKs are built by GitHub Actions when a tag such as `vX.Y.Z` is pushed, 
 
 ## License
 
-Copyright (C) MWMods. All rights reserved.
+Copyright (C) MWMods.
+
+Transfer is free software: you can redistribute it and/or modify it under the terms of the
+[GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version (SPDX: `GPL-3.0-or-later`). It is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. The full
+text is in the [LICENSE](LICENSE) file.
 
 It uses [ZXing](https://github.com/zxing/zxing) and [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded),
-AndroidX, Jetpack Compose and Material Components, and Kotlin coroutines, all under the Apache-2.0 license; check each
-project's own license for the exact terms.
+AndroidX, Jetpack Compose and Material Components, and Kotlin coroutines, all under the Apache-2.0 license, which is compatible with
+the GPL version 3; the full list is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); check each project's own license for the exact terms.
 
 ## Contributing
 
-Bug reports and suggestions are welcome as issues. For a crash or a sudden close, open Settings > Diagnostics, copy the
+Bug reports and suggestions are welcome as issues. Contributions are accepted under the same license as the project
+(GPL-3.0-or-later). For a crash or a sudden close, open Settings > Diagnostics, copy the
 report and add it to the issue. Please do not post security problems publicly: contact the developer privately (the
 About screen has the contact).
 

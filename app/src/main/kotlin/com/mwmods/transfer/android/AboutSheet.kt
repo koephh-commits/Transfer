@@ -224,7 +224,7 @@ internal fun AboutSheet(onDismiss: () -> Unit) {
                 // --- Copyright ---
                 Spacer(Modifier.height(24.dp))
                 Text(
-                    "© $year MWMods — جميع الحقوق محفوظة",
+                    "© $year MWMods — برنامج حر بترخيص GPL-3.0-or-later",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

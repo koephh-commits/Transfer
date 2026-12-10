@@ -23,8 +23,8 @@ android {
         minSdk = 21
         // 34 عمدًا: الهدف 35 يفرض الرسم تحت أشرطة النظام على أندرويد 15 والواجهة لا تعالج الـ insets
         targetSdk = 34
-        versionCode = 14
-        versionName = "5.8.2"
+        versionCode = 15
+        versionName = "5.8.3"
     }
 
     signingConfigs {

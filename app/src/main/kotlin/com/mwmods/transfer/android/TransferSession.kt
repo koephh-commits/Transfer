@@ -115,7 +115,13 @@ sealed interface TransferState {
         val devices: List<BrowserDevice>,
         val activity: String?,
         /** Download names on offer right now. */
-        val offered: List<String> = emptyList()
+        val offered: List<String> = emptyList(),
+        /** Addresses that opened a connection to this phone so far. Empty = nothing has reached the phone yet. */
+        val reached: List<String> = emptyList(),
+        /** The network interface [url] belongs to (wlan0, swlan0...), shown to help find a wrong network. */
+        val iface: String? = null,
+        /** The same page on this phone's other addresses, for when the first one does not open. */
+        val altUrls: List<String> = emptyList()
     ) : TransferState
     data class Failed(val message: String, val fix: NetworkFix = NetworkFix.NONE) : TransferState
 }

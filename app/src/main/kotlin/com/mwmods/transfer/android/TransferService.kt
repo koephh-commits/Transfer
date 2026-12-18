@@ -248,10 +248,13 @@ class TransferService : Service() {
         val token = Protocol.newBrowserToken()
         val holder = AtomicReference<BrowserServer?>(null)
         val urlRef = AtomicReference("")
+        val ifaceRef = AtomicReference<String?>(null)
+        val altUrlsRef = AtomicReference<List<String>>(emptyList())
         val lastActivity = AtomicReference<String?>(if (uploadsOff) "الاستلام متوقف: اسمح للتطبيق بالوصول إلى التخزين" else null)
 
         fun publish() {
             val running = holder.get() ?: return
+            if (urlRef.get().isEmpty()) return   // a first connection can arrive before the address is known: the screen needs it for the QR
             val devices = running.snapshot()
                 .filter { it.state != BrowserClient.State.DENIED }
                 .map { BrowserDevice(it.id, it.ip, it.userAgent, it.state, it.downloaded.get(), it.uploaded.get()) }
@@ -263,12 +266,17 @@ class TransferService : Service() {
                     canUpload = uploadSink != null,
                     devices = devices,
                     activity = lastActivity.get(),
-                    offered = running.offeredNames()
+                    offered = running.offeredNames(),
+                    reached = running.reached(),
+                    iface = ifaceRef.get(),
+                    altUrls = altUrlsRef.get()
                 )
             )
         }
 
         val server = BrowserServer(token, files, uploadSink, object : BrowserServer.Listener {
+            override fun onContact(ip: String) = publish()
+
             override fun onJoinRequest(client: BrowserClient) = publish()
 
             override fun onClientChanged(client: BrowserClient) = publish()
@@ -285,6 +293,12 @@ class TransferService : Service() {
         try {
             val port = server.start(8080)
             urlRef.set("http://" + ready.host + ":" + port + "/" + token + "/")
+            // the phone's other private addresses (a second Wi-Fi interface, a hotspot...): offered when the first one does not open
+            val addresses = LocalAddress.all()
+            ifaceRef.set(addresses.firstOrNull { it.ip == ready.host }?.iface)
+            altUrlsRef.set(
+                addresses.filter { it.ip != ready.host }.map { "http://" + it.ip + ":" + port + "/" + token + "/" }
+            )
             TransferSession.browserDecider = { id, allow -> server.decide(id, allow) }
             TransferSession.browserAdder = { more ->
                 server.addFiles(more)

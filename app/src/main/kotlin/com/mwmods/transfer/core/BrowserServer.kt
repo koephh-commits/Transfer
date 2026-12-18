@@ -65,6 +65,8 @@ class BrowserServer(
 ) {
     /** Called from server threads: implementations must be thread-safe. */
     interface Listener {
+        /** The first connection from [ip], before anything is read from it: proof that the network reaches this phone. */
+        fun onContact(ip: String) {}
         fun onJoinRequest(client: BrowserClient) {}
         fun onClientChanged(client: BrowserClient) {}
         fun onEvent(client: BrowserClient, event: BrowserEvent) {}
@@ -82,6 +84,8 @@ class BrowserServer(
     private val files = CopyOnWriteArrayList<FileSource>(initialFiles)
 
     private val clients = ConcurrentHashMap<String, BrowserClient>()
+    /** Addresses that ever opened a connection to this server (even without a valid request), oldest first. */
+    private val reachedIps = CopyOnWriteArrayList<String>()
     private val openSockets: MutableSet<Socket> = Collections.synchronizedSet(HashSet<Socket>())
     private val sinkLock = Any()
     private val pool: ExecutorService = Executors.newFixedThreadPool(MAX_THREADS)
@@ -107,6 +111,9 @@ class BrowserServer(
     }
 
     fun snapshot(): List<BrowserClient> = clients.values.toList()
+
+    /** Who has reached this phone so far. Empty = no packet from any device got here: the problem is the network, not the page. */
+    fun reached(): List<String> = reachedIps.toList()
 
     /** Offers more files for download. Safe to call from any thread while the server runs. */
     fun addFiles(more: List<FileSource>) {
@@ -164,6 +171,7 @@ class BrowserServer(
             val input = BufferedInputStream(socket.getInputStream(), 16 * 1024)
             val output = BufferedOutputStream(socket.getOutputStream(), 16 * 1024)
             val ip = (socket.remoteSocketAddress as? InetSocketAddress)?.address?.hostAddress.orEmpty()
+            if (reachedIps.size < MAX_REACHED && reachedIps.addIfAbsent(ip)) listener.onContact(ip)
             val request = readRequest(input, ip)
             if (request == null) {
                 respondText(output, 400, "Bad Request", "Bad request")
@@ -241,7 +249,11 @@ class BrowserServer(
         val tokenOk = segments.size >= 2 && segments[0].isEmpty() &&
             MessageDigest.isEqual(segments[1].toByteArray(Charsets.UTF_8), token.toByteArray(Charsets.UTF_8))
         if (!tokenOk) {
-            respondText(out, 404, "Not Found", "Not found")
+            // the address was typed without its secret last part (or an old one was used): say so, without revealing it
+            respondText(
+                out, 404, "Not Found",
+                "Not found\n\nالرابط غير كامل: افتح الرابط كما يظهر على شاشة الهاتف بالكامل (بما فيه الجزء الأخير منه)، أو امسح رمز QR."
+            )
             return
         }
         val rest = segments.drop(2)
@@ -511,6 +523,7 @@ class BrowserServer(
         private const val MAX_THREADS = 8
         private const val MAX_PENDING = 5
         private const val MAX_CLIENTS = 30
+        private const val MAX_REACHED = 20
         private const val IO_TIMEOUT_MS = 20_000
         private const val HEADER_DEADLINE_NS = 10_000_000_000L
         private const val EVENT_INTERVAL_NS = 200_000_000L

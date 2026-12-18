@@ -6,6 +6,7 @@ package com.mwmods.transfer.android
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -240,6 +241,11 @@ private fun BrowserSharingContent(s: TransferState.BrowserSharing, onAdd: () -> 
             OutlinedButton(onClick = { copyLink(context, s.url) }) { Text("نسخ الرابط") }
         }
 
+        if (step == 1) {
+            Spacer(Modifier.height(12.dp))
+            ReachStatus(s)
+        }
+
         Spacer(Modifier.height(8.dp))
         if (wifi == null) {
             Text(
@@ -310,6 +316,90 @@ private fun BrowserSharingContent(s: TransferState.BrowserSharing, onAdd: () -> 
         Spacer(Modifier.height(8.dp))
         Button(onClick = { cancelTransfer(context) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
             Text("إيقاف المشاركة")
+        }
+    }
+}
+
+/**
+ * Tells the owner whether anything from the other device has reached this phone at all. "Nothing yet" means the
+ * network between the two devices (or a block in the system) is the problem, not the page or the approval step;
+ * the checklist below lists the usual causes, starting with the likeliest.
+ */
+@Composable
+private fun ReachStatus(s: TransferState.BrowserSharing) {
+    val context = LocalContext.current
+    var help by remember { mutableStateOf(false) }
+    val nothing = s.reached.isEmpty()
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (nothing) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                else MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+            )
+            .padding(14.dp)
+    ) {
+        if (nothing) {
+            Text("⏳ لم يصل أي اتصال إلى هذا الهاتف بعد", fontWeight = FontWeight.Bold)
+            Text(
+                "عندما يفتح الجهاز الآخر الرابط يظهر عنوانه هنا. إن بقي هذا السطر كما هو بعد فتح الرابط فالمشكلة في الشبكة بين الجهازين وليست في الصفحة.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        } else {
+            Text(
+                "✓ وصل اتصال من: " + s.reached.joinToString("، ") { "\u200E" + it + "\u200E" },
+                fontWeight = FontWeight.Bold
+            )
+            if (s.devices.isEmpty()) {
+                Text(
+                    "ولا يوجد الآن جهاز متصل أو ينتظر موافقتك. إن كنت تتوقع ظهور طلب دخول فتأكد أن الرابط مفتوح كاملاً بما فيه جزؤه الأخير، وأن المتصفح لم يعرض تحذيراً.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+        val iface = s.iface
+        if (iface != null) {
+            Text("الشبكة المستخدمة: \u200E$iface\u200E", style = MaterialTheme.typography.bodySmall)
+        }
+
+        if (nothing) {
+            if (s.altUrls.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text("لهذا الهاتف عناوين أخرى، جرّبها إن لم يفتح الرابط الأول:", style = MaterialTheme.typography.bodySmall)
+                for (url in s.altUrls) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "\u200E" + url + "\u200E",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { copyLink(context, url) }) { Text("نسخ") }
+                    }
+                }
+            }
+
+            TextButton(onClick = { help = !help }) {
+                Text(if (help) "إخفاء خطوات الحل" else "الصفحة لا تفتح؟ جرّب هذه الخطوات")
+            }
+            if (help) {
+                val steps = ArrayList<String>()
+                steps.add("تأكد أن الجهازين على شبكة الواي فاي نفسها (أو أن الجهاز الآخر متصل بنقطة اتصال هذا الهاتف).")
+                steps.add("في الجهاز الآخر: أغلق بيانات الهاتف وأي VPN أو DNS خاص. إن كانت الشبكة بلا إنترنت فبعض الهواتف ترسل المتصفح عبر البيانات بدل الواي فاي فلا يصل إلى هنا أبداً.")
+                steps.add("اكتب الرابط كاملاً بما فيه الجزء الأخير منه، أو الأسهل: انسخه وأرسله للجهاز الآخر، أو امسح رمز QR.")
+                if (Build.VERSION.SDK_INT >= 37) {
+                    steps.add("أندرويد 17 قد يحجب الاتصال بالشبكة المحلية: افتح إعدادات التطبيق ← الأذونات، وفعّل «الأجهزة القريبة» أو «الشبكة المحلية» إن ظهرت.")
+                }
+                steps.add("بعض الراوترات تمنع الأجهزة من رؤية بعضها («عزل العملاء» أو «شبكة الضيوف»). جرّب شبكة أخرى أو شغّل نقطة اتصال هذا الهاتف ووصّل الجهاز الآخر بها.")
+                steps.add("أبقِ هذه الشاشة مفتوحة والهاتف مستيقظاً أثناء الاتصال.")
+                for (line in steps) {
+                    Text("• $line", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp))
+                }
+                OutlinedButton(onClick = { context.startActivity(WifiHelper.appSettingsIntent(context)) }) {
+                    Text("فتح إعدادات التطبيق")
+                }
+            }
         }
     }
 }

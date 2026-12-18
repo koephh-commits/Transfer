@@ -25,15 +25,20 @@ object LocalAddress {
      * IPv4 address the other phone can connect to: the Wi-Fi address when we are a client,
      * or the hotspot address (usually 192.168.x.1) when we are the hotspot. null = no usable network.
      */
-    fun find(): String? {
+    fun find(): String? = all().firstOrNull()?.ip
+
+    /** One private IPv4 address of this phone and the network interface (wlan0, swlan0...) it belongs to. */
+    data class Candidate(val iface: String, val ip: String)
+
+    /** Every private IPv4 address this phone has, the one [find] would pick first. */
+    fun all(): List<Candidate> {
         val interfaces = try {
             NetworkInterface.getNetworkInterfaces()?.toList()
         } catch (e: SocketException) {
             null
-        } ?: return null
+        } ?: return emptyList()
 
-        var best: String? = null
-        var bestScore = -1
+        val found = ArrayList<Pair<Int, Candidate>>()
         for (nif in interfaces) {
             val name = nif.name.lowercase()
             val usable = try {
@@ -48,14 +53,12 @@ object LocalAddress {
             for (address in nif.inetAddresses.toList()) {
                 if (address is Inet4Address && address.isSiteLocalAddress) {
                     val ip = address.hostAddress ?: continue
-                    if (score > bestScore) {
-                        best = ip
-                        bestScore = score
-                    }
+                    found.add(score to Candidate(nif.name, ip))
                 }
             }
         }
-        return best
+        // best interface first; equal scores keep the order the system listed them (same pick as before)
+        return found.sortedByDescending { it.first }.map { it.second }.distinctBy { it.ip }
     }
 
     /** True when one of our own network interfaces is in the same IPv4 subnet as [hostIp]. */

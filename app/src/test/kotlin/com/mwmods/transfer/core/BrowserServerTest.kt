@@ -31,6 +31,11 @@ class BrowserServerTest {
     private class Recorder : BrowserServer.Listener {
         val joined = CopyOnWriteArrayList<BrowserClient>()
         val events = CopyOnWriteArrayList<BrowserEvent>()
+        val contacts = CopyOnWriteArrayList<String>()
+        override fun onContact(ip: String) {
+            contacts.add(ip)
+        }
+
         override fun onJoinRequest(client: BrowserClient) {
             joined.add(client)
         }
@@ -91,6 +96,25 @@ class BrowserServerTest {
         val (code, body) = request("POST", env.url("api/join"))
         assertEquals(200, code)
         return Regex("\"sid\":\"([0-9a-f]+)\"").find(text(body))!!.groupValues[1]
+    }
+
+    @Test
+    fun contact_isReportedOncePerAddress_evenWhenTheRequestIsRefused() {
+        val env = startServer(listOf(source("a.txt", randomBytes(10, 7))))
+        assertTrue(env.server.reached().isEmpty())
+
+        // typed without the secret last part: refused, but it proves the phone can be reached, and the reply explains why
+        val (code, body) = request("GET", URL("http://127.0.0.1:${env.port}/"))
+        assertEquals(404, code)
+        assertTrue(text(body).contains("الرابط غير كامل"))
+        assertFalse(text(body).contains(env.token))
+        assertEquals(listOf("127.0.0.1"), env.server.reached())
+
+        // more requests from the same address do not repeat the notice
+        assertEquals(200, request("GET", env.url("")).first)
+        join(env)
+        assertEquals(listOf("127.0.0.1"), env.server.reached())
+        assertEquals(listOf("127.0.0.1"), env.recorder.contacts.toList())
     }
 
     @Test

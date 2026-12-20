@@ -15,7 +15,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,14 +30,17 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -43,7 +48,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,7 +58,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,14 +69,22 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mwmods.transfer.core.BatchItem
+import com.mwmods.transfer.core.BatchPlan
 import com.mwmods.transfer.core.DataAccessPolicy
 import com.mwmods.transfer.core.GroupKind
 import com.mwmods.transfer.core.GroupOffer
@@ -647,8 +664,22 @@ private fun formatEta(seconds: Long): String = when {
     else -> "${seconds / 3600} ساعة و${(seconds % 3600) / 60} دقيقة"
 }
 
+/**
+ * The screen of a transfer in progress. Once both phones know what is moving (after the receiver accepted), it is the
+ * list: the main bar on top, then every file with its own progress line and a button to cancel that one file. Until
+ * the list is known (connecting, waiting for the other phone to accept) the plain screen with one big bar is shown.
+ */
 @Composable
 internal fun RunningScreen(s: TransferState.Running, onSendMore: (() -> Unit)? = null) {
+    if (s.items.isNotEmpty()) {
+        TransferListScreen(s, onSendMore)
+    } else {
+        PlainRunningScreen(s, onSendMore)
+    }
+}
+
+@Composable
+private fun PlainRunningScreen(s: TransferState.Running, onSendMore: (() -> Unit)? = null) {
     val context = LocalContext.current
     val queued by TransferSession.queued.collectAsState()
     val startedAt = remember { SystemClock.elapsedRealtime() }
@@ -802,6 +833,346 @@ internal fun RunningScreen(s: TransferState.Running, onSendMore: (() -> Unit)? =
             shape = RoundedCornerShape(16.dp)
         ) {
             Text("إلغاء العملية")
+        }
+    }
+}
+
+/** Speed since the screen came up. Only forward movement counts: a cancelled file takes its bytes out of the count, which is not a slowdown. */
+private class SpeedMeter {
+    private val startedAt = SystemClock.elapsedRealtime()
+    private var last = -1L
+    private var moved = 0L
+
+    fun update(done: Long): Double {
+        if (last >= 0 && done > last) moved += done - last
+        last = done
+        val seconds = ((SystemClock.elapsedRealtime() - startedAt) / 1000.0).coerceAtLeast(0.001)
+        return moved / seconds
+    }
+}
+
+/**
+ * Sending or receiving: the main bar is on top (size of the work, time left, and the bar itself filling as it goes), and
+ * under it the list of what is moving, each file with a progress line of its own and a cross that cancels that one file
+ * (after asking). A file that is in shows a tick; a cancelled one says so and leaves the totals.
+ */
+@Composable
+private fun TransferListScreen(s: TransferState.Running, onSendMore: (() -> Unit)?) {
+    val context = LocalContext.current
+    val queued by TransferSession.queued.collectAsState()
+    val meter = remember { SpeedMeter() }
+    val sending = s.role == Role.SEND
+    val accent = if (sending) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+
+    // what is still going to travel: a cancelled file is not part of it
+    val live = BatchPlan.live(s.items, s.doneBytes)
+    val fraction = live.fraction
+    val speed = meter.update(live.doneBytes)
+    val etaSeconds = if (speed > 1.0) ((live.totalBytes - live.doneBytes) / speed).toLong() else -1L
+
+    val finished = BatchPlan.completedCount(s.items, s.doneBytes)   // lines the batch has passed
+    val current = finished.coerceAtMost(s.items.size - 1)           // the line moving now
+
+    // The list follows the file that is moving. Dragging the list means "let me look around", so it stops following
+    // until the moving file is on screen again.
+    val listState = rememberLazyListState()
+    var follow by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) follow = false
+        }
+    }
+    LaunchedEffect(current) {   // not keyed on [follow]: a drag turns it off without restarting this
+        val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == current }
+        if (visible) {
+            follow = true
+        } else if (follow) {
+            listState.animateScrollToItem(maxOf(current - 1, 0))
+        }
+    }
+
+    // the line the user pressed the cross of, waiting for "yes"
+    var asking by remember { mutableStateOf<BatchItem?>(null) }
+    asking?.let { item ->
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text("إلغاء الملف") },
+            text = {
+                Column {
+                    Text("هل أنت متأكد من إلغاء هذا الملف؟")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        item.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = null
+                    TransferSession.cancelItem(item)
+                }) {
+                    Text("نعم، إلغاء", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { asking = null }) { Text("لا، متابعة") }
+            }
+        )
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        TransferHeader(
+            fraction = fraction,
+            total = Formatter.formatFileSize(context, live.totalBytes),
+            doneLine = "${(fraction * 100).toInt()}% • تم ${Formatter.formatFileSize(context, live.doneBytes)}",
+            eta = "⏱️ ${formatEta(etaSeconds)}",
+            speedLine = if (speed > 1.0) "⚡ ${Formatter.formatFileSize(context, speed.toLong())}/ثانية" else null,
+            accent = accent,
+            container = if (sending) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
+        )
+        AutoReceiveNote(Modifier.fillMaxWidth())
+
+        Spacer(Modifier.height(12.dp))
+
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    if (sending) "جارٍ إرسال الملفات…" else "جارٍ استلام الملفات…",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = accent
+                )
+                Text(
+                    "${live.finished} / ${live.count}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
+                items(s.items) { item ->
+                    TransferRow(item, s.doneBytes, accent, onCancel = { asking = item })
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        if (onSendMore != null) {
+            Button(
+                onClick = onSendMore,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            ) {
+                Text("إرسال ملفات إضافية أثناء النقل ➕", fontWeight = FontWeight.Bold)
+            }
+            if (queued > 0) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "بانتظار الإرسال: $queued دفعات",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        OutlinedButton(
+            onClick = { cancelTransfer(context) },
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Text("إلغاء العملية")
+        }
+    }
+}
+
+/** The main bar: it fills as the batch goes, with the whole size and the time left written over it. */
+@Composable
+private fun TransferHeader(
+    fraction: Float,
+    total: String,
+    doneLine: String,
+    eta: String,
+    speedLine: String?,
+    accent: Color,
+    container: Color
+) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // strongest at the edge that is moving
+    val shades = listOf(accent.copy(alpha = 0.30f), accent.copy(alpha = 0.60f))
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(92.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(container)
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(fraction)
+                .background(Brush.horizontalGradient(if (rtl) shades.reversed() else shades))
+        )
+        Row(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text(total, fontSize = 30.sp, fontWeight = FontWeight.Black, color = ink)
+                Text(doneLine, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = ink)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(eta, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ink)
+                if (speedLine != null) {
+                    Text(speedLine, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = ink)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One file (or one app): icon, name, size, its own progress line, a tick once it is in, and a cross to cancel just
+ * this one. A cancelled line is greyed and struck through; it has no line and no cross.
+ */
+@Composable
+private fun TransferRow(item: BatchItem, batchDone: Long, accent: Color, onCancel: () -> Unit) {
+    val context = LocalContext.current
+    val cancelled = item.cancelled
+    val complete = !cancelled && item.isComplete(batchDone)
+    val done = item.doneOf(batchDone)
+    val moving = !cancelled && !complete && done > 0
+    val fraction = item.fractionOf(batchDone)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BatchItemIcon(item, Modifier.alpha(if (cancelled) 0.35f else 1f))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                item.title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (cancelled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                else MaterialTheme.colorScheme.onSurface,
+                textDecoration = if (cancelled) TextDecoration.LineThrough else null,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                if (moving) {
+                    Formatter.formatFileSize(context, done) + " / " + Formatter.formatFileSize(context, item.size)
+                } else {
+                    Formatter.formatFileSize(context, item.size)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (cancelled) 0.6f else 1f)
+            )
+            Spacer(Modifier.height(6.dp))
+            if (complete || cancelled) {
+                Spacer(Modifier.height(4.dp))   // keeps the row the same height once its line is gone
+            } else {
+                LinearProgressIndicator(
+                    progress = fraction,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = accent,
+                    trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                )
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
+            when {
+                cancelled -> Text(
+                    "ملغي",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error
+                )
+                complete -> Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = Color(0xFF10B981),
+                    modifier = Modifier.size(24.dp)
+                )
+                moving -> Text(
+                    "${(fraction * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = accent
+                )
+                else -> Unit
+            }
+        }
+        // the cross: only on a line that is not in yet and not cancelled already (the space stays so the rows line up)
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            if (!complete && !cancelled) {
+                IconButton(onClick = onCancel, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "إلغاء هذا الملف",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatchItemIcon(item: BatchItem, modifier: Modifier = Modifier) {
+    val pkg = item.packageName
+    if (pkg != null) {
+        // the icon came with the offer, so it shows even when the app is not installed here
+        AppIcon(pkg, modifier.size(44.dp), embedded = item.icon)
+    } else {
+        val tint = DocTypes.colorFor(item.title, false)
+        Box(
+            modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tint.copy(alpha = 0.15f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = DocTypes.vectorIconFor(item.title, false),
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(26.dp)
+            )
         }
     }
 }

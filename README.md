@@ -27,6 +27,11 @@ no account and no file-size limit. One phone shows a QR code, the other scans it
 - **Select many**: long-press an item to start selecting, then long-press another to tick everything in between.
 - **Both ways**: after one scan either phone can send. The receiver can send back in the same session without scanning again.
 - **Queue**: add more files while a transfer is running; they go right after it.
+- **Progress per file**: both phones show one main bar on top (whole size, time left) and every file, app or game under
+  it with its own progress line and a tick when it is in.
+- **Cancel one file**: a cross beside every item that is not finished asks "Are you sure you want to cancel this file?";
+  on *yes* only that item stops, on both phones, and the rest of the batch carries on. Either phone can cancel. This needs
+  the same app version on both phones (wire protocol 5).
 - **Carries on when the connection breaks**: what already arrived is kept and the transfer continues from where it
   stopped, not from the start. The app retries by itself (Settings: off, normal or intensive), or you tap *Try again*.
 - **Receive by itself** (Settings, off by default): files from the phone you connected to are saved without asking each

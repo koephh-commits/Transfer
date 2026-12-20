@@ -75,9 +75,16 @@ fun interface DestinationResolver {
 
 interface TransferListener {
     fun onConnected() {}
+
+    /** Both sides know what was accepted: these groups, in this order, are about to move (see BatchPlan). */
+    fun onPlan(groups: List<GroupOffer>) {}
+
     /** Throttled to ~10 calls/second. Totals cover all accepted groups. */
     fun onProgress(groupId: Int, fileIndex: Int, doneBytes: Long, totalBytes: Long) {}
     fun onFileDone(groupId: Int, fileIndex: Int) {}
+
+    /** The user (on either phone) cancelled this file: it will not arrive, the rest carries on. May be called from any thread. */
+    fun onFileCancelled(groupId: Int, fileIndex: Int) {}
 }
 
 class SendGroup(
@@ -273,9 +280,10 @@ class LegacyDestinationResolver(
 /** Throttles progress callbacks so the UI thread of a weak phone is not flooded. */
 internal class Progress(private val total: Long, private val listener: TransferListener?) {
     private var done = 0L
+    private var emitted = -1L
     private var lastEmitNs = System.nanoTime() - 1_000_000_000L
 
-    /** Bytes that need not travel (the receiver already has them): the bar starts after them. */
+    /** Bytes that need not travel (the receiver already has them, or the file was cancelled): the bar passes them. */
     fun skip(bytes: Long) {
         done += bytes
     }
@@ -283,9 +291,17 @@ internal class Progress(private val total: Long, private val listener: TransferL
     fun add(groupId: Int, fileIndex: Int, bytes: Int) {
         done += bytes
         val now = System.nanoTime()
-        if (done == total || now - lastEmitNs >= 100_000_000L) {
-            lastEmitNs = now
-            listener?.onProgress(groupId, fileIndex, done, total)
-        }
+        if (done == total || now - lastEmitNs >= 100_000_000L) emit(groupId, fileIndex, now)
+    }
+
+    /** All files have been dealt with: reports where the bar ended, which only [skip] may have moved last. */
+    fun finish(groupId: Int, fileIndex: Int) {
+        if (done > 0 && done != emitted) emit(groupId, fileIndex, System.nanoTime())
+    }
+
+    private fun emit(groupId: Int, fileIndex: Int, now: Long) {
+        lastEmitNs = now
+        emitted = done
+        listener?.onProgress(groupId, fileIndex, done, total)
     }
 }

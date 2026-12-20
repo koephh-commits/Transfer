@@ -266,6 +266,9 @@ internal class SecureInputStream(
 
     override fun available(): Int = plainLen - plainPos
 
+    /** Something is waiting to be read (decrypted already, or still on the wire): lets a sender look for a message without blocking. */
+    fun hasPending(): Boolean = plainLen > plainPos || inp.available() > 0
+
     /** false = clean end of stream exactly at a record boundary. */
     private fun nextRecord(): Boolean {
         val first = inp.read()
@@ -308,7 +311,14 @@ internal class SecureInputStream(
 
 // ---------------------------------------------------------------- handshake
 
-internal class SecureStreams(val input: DataInputStream, val output: DataOutputStream)
+internal class SecureStreams(
+    val input: DataInputStream,
+    val output: DataOutputStream,
+    private val pending: () -> Boolean = { false }
+) {
+    /** True when the other side has sent something that can be read right now (never blocks). */
+    fun hasIncoming(): Boolean = pending()
+}
 
 internal object Handshake {
     /**
@@ -339,7 +349,8 @@ internal object Handshake {
         } catch (e: GeneralSecurityException) {
             throw HandshakeException("Invalid key from sender")
         }
-        val input = DataInputStream(SecureInputStream(rawIn, keys.serverToClient))
+        val secureIn = SecureInputStream(rawIn, keys.serverToClient)
+        val input = DataInputStream(secureIn)
         val output = DataOutputStream(SecureOutputStream(rawOut, keys.clientToServer))
 
         // First encrypted message: proves we know the code. A sender that does not accept it just hangs up.
@@ -352,7 +363,7 @@ internal object Handshake {
         } catch (e: IOException) {
             throw HandshakeException("Wrong code or the sender rejected the connection")
         }
-        return SecureStreams(input, output)
+        return SecureStreams(input, output) { secureIn.hasPending() }
     }
 
     /** Sender side. Any failure here is a HandshakeException: the caller drops the socket and keeps listening. */
@@ -389,7 +400,8 @@ internal object Handshake {
             throw HandshakeException("Handshake failed: ${e.message}")
         }
 
-        val input = DataInputStream(SecureInputStream(rawIn, keys.clientToServer))
+        val secureIn = SecureInputStream(rawIn, keys.clientToServer)
+        val input = DataInputStream(secureIn)
         val output = DataOutputStream(SecureOutputStream(rawOut, keys.serverToClient))
         try {
             if (input.readInt() != Protocol.MAGIC) throw HandshakeException("Wrong code")
@@ -400,6 +412,6 @@ internal object Handshake {
         } catch (e: IOException) {
             throw HandshakeException("Wrong code or tampering: ${e.message}")
         }
-        return SecureStreams(input, output)
+        return SecureStreams(input, output) { secureIn.hasPending() }
     }
 }

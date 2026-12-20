@@ -20,6 +20,8 @@ import android.text.format.Formatter
 import androidx.core.app.NotificationCompat
 import com.mwmods.transfer.core.AskWhy
 import com.mwmods.transfer.core.AutoAccept
+import com.mwmods.transfer.core.BatchItem
+import com.mwmods.transfer.core.BatchPlan
 import com.mwmods.transfer.core.BrowserClient
 import com.mwmods.transfer.core.BrowserEvent
 import com.mwmods.transfer.core.BrowserServer
@@ -70,6 +72,9 @@ class TransferService : Service() {
     private var peerLost = false
     private var lastDoneBytes = 0L
     private var lastTotalBytes = 0L
+    /** What the batch being received holds, for the progress screen; [planRole] is the role it was made for (guarded by [listenerLock]). */
+    private var plan: List<BatchItem> = emptyList()
+    private var planRole: Role? = null
     private val listenerLock = Any()
     @Volatile private var role = Role.SEND
     private var lastNotifyMs = 0L
@@ -201,11 +206,13 @@ class TransferService : Service() {
             publishQueued()
         }
         TransferSession.retrier = { host.retry() }
+        TransferSession.itemCanceller = { item -> cancelItem(item) }
         try {
             host.run()
         } finally {
             TransferSession.moreSender = null
             TransferSession.retrier = null
+            TransferSession.itemCanceller = null
             TransferSession.postQueued(0)
             TransferSession.unsentBatches = if (userCancelled) emptyList() else host.unsentBatches()
         }
@@ -377,6 +384,7 @@ class TransferService : Service() {
             publishQueued()
         }
         TransferSession.retrier = { guest.retry() }
+        TransferSession.itemCanceller = { item -> cancelItem(item) }
         TransferSession.post(TransferState.Running(Role.RECEIVE, 0, 0))
         updateNotification("جارٍ الاتصال…", -1)
         try {
@@ -384,6 +392,7 @@ class TransferService : Service() {
         } finally {
             TransferSession.moreSender = null
             TransferSession.retrier = null
+            TransferSession.itemCanceller = null
             TransferSession.postQueued(0)
             TransferSession.unsentBatches = if (userCancelled) emptyList() else guest.unsentBatches()
         }
@@ -400,6 +409,8 @@ class TransferService : Service() {
             peerLost = false
             lastDoneBytes = 0L
             lastTotalBytes = 0L
+            plan = emptyList()
+            planRole = null
         }
         synchronized(sessionApps) { sessionApps.clear() }
     }
@@ -450,10 +461,17 @@ class TransferService : Service() {
     private fun rememberReceivedApps(
         resolver: AndroidDestinationResolver,
         offers: List<GroupOffer>,
-        result: TransferResult
+        result: TransferResult,
+        cancelledGroups: Set<Int>
     ): List<ReceivedApp> {
+        // an app the user cancelled is not offered for install, and the splits that did arrive are not kept
+        for (group in offers) {
+            if (group.kind == GroupKind.APP && group.id in cancelledGroups) {
+                group.files.forEach { runCatching { File(resolver.stagingDir, it.relPath).delete() } }
+            }
+        }
         val found = offers
-            .filter { it.kind == GroupKind.APP && it.id in result.acceptedGroupIds }
+            .filter { it.kind == GroupKind.APP && it.id in result.acceptedGroupIds && it.id !in cancelledGroups }
             .mapNotNull { group ->
                 // one corrupt split makes the whole app uninstallable, so it is not offered
                 if (result.failed.any { it.groupId == group.id }) return@mapNotNull null
@@ -495,10 +513,16 @@ class TransferService : Service() {
      * Game data / OBB that waited in the app's own folder and arrived complete may now be moved: they get their
      * marker, and DataMover moves them as soon as their app is installed (right away when it already is).
      */
-    private fun markWaitingData(resolver: AndroidDestinationResolver, offers: List<GroupOffer>, result: TransferResult) {
+    private fun markWaitingData(
+        resolver: AndroidDestinationResolver,
+        offers: List<GroupOffer>,
+        result: TransferResult,
+        cancelledGroups: Set<Int>
+    ) {
         var any = false
         for (group in offers) {
             val area = DataArea.of(group.kind) ?: continue
+            if (group.id in cancelledGroups) continue   // cancelled: what arrived of it does not move to the app
             if (group.id !in result.acceptedGroupIds || result.failed.any { it.groupId == group.id }) continue
             val pkg = group.meta[Meta.PACKAGE].orEmpty()
             if (PendingData.keyOf(area, pkg) !in resolver.stagedData) continue
@@ -506,6 +530,51 @@ class TransferService : Service() {
             any = true
         }
         if (any) DataMover.refresh(applicationContext)
+    }
+
+    // ------------------------------------------------------------------ cancelling one file
+
+    /** Shows the list again (after a line changed), but only while it is on screen: never over a "reconnecting" screen. Hold [listenerLock]. */
+    private fun repostPlan() {
+        if (TransferSession.state.value is TransferState.Running) {
+            TransferSession.post(TransferState.Running(role, lastDoneBytes, lastTotalBytes, plan))
+        }
+    }
+
+    /**
+     * Tells the batch that is moving to drop what [item] stands for (a file, or all the files of an app / game data).
+     * true = done, false = too late (it had just finished), null = nothing is moving right now: the wish stays on the
+     * list and goes to the next round (see onRoundPlan).
+     */
+    private fun cancelInRound(item: BatchItem): Boolean? {
+        val files = if (item.fileIndex >= 0) item.fileIndex..item.fileIndex else 0 until item.fileCount
+        var result: Boolean? = false
+        for (file in files) {
+            val one = sessionHost?.cancelFile(item.groupId, file) ?: sessionGuest?.cancelFile(item.groupId, file)
+            if (one == null) return null
+            if (one) result = true
+        }
+        return result
+    }
+
+    /** The user confirmed "cancel this file" on a line of the list. */
+    private fun cancelItem(item: BatchItem) {
+        thread(name = "cancel-file") {   // a group can hold thousands of files: never on the main thread
+            synchronized(listenerLock) {
+                if (peerGone) return@thread
+                val line = plan.firstOrNull { it.key == item.key && it.size == item.size && it.title == item.title } ?: return@thread   // the line the user saw, not one of a newer batch
+                if (line.cancelled || line.isComplete(lastDoneBytes)) return@thread
+                plan = BatchPlan.withCancelledKey(plan, line.key, true)   // the screen shows it at once
+                repostPlan()
+            }
+            if (cancelInRound(item) == false) {
+                // it had just finished: the file is kept, the line goes back
+                synchronized(listenerLock) {
+                    plan = BatchPlan.withCancelledKey(plan, item.key, false)
+                    repostPlan()
+                }
+            }
+        }
     }
 
     /**
@@ -517,10 +586,56 @@ class TransferService : Service() {
         override fun onRoundStarted(sending: Boolean) {
             synchronized(listenerLock) {
                 if (peerGone) return
+                val newRole = if (sending) Role.SEND else Role.RECEIVE
+                // The same batch tried again after a break keeps its list (and where it had got to) on screen, so the
+                // screen does not fall back to the plain one while the two phones check what is already there.
+                val sameBatchAgain = interrupted && newRole == planRole && plan.isNotEmpty()
+                if (!sameBatchAgain) {
+                    plan = emptyList()
+                    planRole = null
+                }
                 interrupted = false
-                role = if (sending) Role.SEND else Role.RECEIVE
-                TransferSession.post(TransferState.Running(role, 0, 0))
+                role = newRole
+                if (sameBatchAgain) {
+                    TransferSession.post(TransferState.Running(role, lastDoneBytes, BatchPlan.totalBytes(plan), plan))
+                } else {
+                    TransferSession.post(TransferState.Running(role, 0, 0))
+                }
                 publishQueued()
+            }
+        }
+
+        /** Both phones know what was accepted: the screen lists those files, each with its own progress line. */
+        override fun onRoundPlan(sending: Boolean, groups: List<GroupOffer>) {
+            val cancelledBefore: List<BatchItem>
+            synchronized(listenerLock) {
+                if (peerGone) return
+                role = if (sending) Role.SEND else Role.RECEIVE
+                val items = BatchPlan.items(groups)
+                // The same batch again (after a break): the list keeps what the user cancelled, its bytes already there
+                // stay counted and it does not jump back. Anything else is a new batch with a new list.
+                val same = BatchPlan.sameLayout(items, plan)
+                val shown = if (same) plan else items
+                val done = if (same) lastDoneBytes else 0L
+                plan = shown
+                planRole = role
+                lastDoneBytes = done
+                lastTotalBytes = BatchPlan.totalBytes(shown)
+                TransferSession.post(TransferState.Running(role, done, lastTotalBytes, shown))
+                cancelledBefore = shown.filter { it.cancelled }
+            }
+            // what was cancelled before the break goes to the new round too, so those files stay out
+            for (item in cancelledBefore) cancelInRound(item)
+        }
+
+        /** One file of the batch was cancelled, here or on the other phone: its line says so, and it leaves the totals. */
+        override fun onFileCancelled(sending: Boolean, groupId: Int, fileIndex: Int) {
+            synchronized(listenerLock) {
+                if (peerGone) return
+                val marked = BatchPlan.withCancelled(plan, groupId, fileIndex)
+                if (marked === plan) return
+                plan = marked
+                repostPlan()
             }
         }
 
@@ -530,11 +645,17 @@ class TransferService : Service() {
                 role = if (sending) Role.SEND else Role.RECEIVE
                 lastDoneBytes = doneBytes
                 lastTotalBytes = totalBytes
-                TransferSession.post(TransferState.Running(role, doneBytes, totalBytes))
+                TransferSession.post(TransferState.Running(role, doneBytes, totalBytes, plan))
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastNotifyMs >= 1_000) {
                     lastNotifyMs = now
-                    val percent = if (totalBytes > 0) (doneBytes * 100 / totalBytes).toInt() else -1
+                    // a cancelled file is not part of the work: the percent counts what is still going to travel
+                    val live = if (plan.isEmpty()) null else BatchPlan.live(plan, doneBytes)
+                    val percent = when {
+                        live != null -> if (live.totalBytes > 0) (live.doneBytes * 100 / live.totalBytes).toInt() else 100
+                        totalBytes > 0 -> (doneBytes * 100 / totalBytes).toInt()
+                        else -> -1
+                    }
                     updateNotification(if (sending) "جارٍ الإرسال…" else "جارٍ الاستلام…", percent)
                 }
             }
@@ -545,15 +666,22 @@ class TransferService : Service() {
                 if (peerGone) return
                 interrupted = false
                 if (!sending) {
-                    val found = rememberReceivedApps(resolver, offers, result)
+                    // whole lines (an app, a game's data) the user cancelled, here or on the other phone
+                    val cancelledGroups = plan.filter { it.cancelled && it.fileIndex == -1 }.map { it.groupId }.toSet()
+                    val found = rememberReceivedApps(resolver, offers, result, cancelledGroups)
                     AppLibrary.saveAsync(applicationContext, found)   // so the apps also show in the Library
-                    markWaitingData(resolver, offers, result)
+                    markWaitingData(resolver, offers, result, cancelledGroups)
                 }
-                lastResult = result
+                // every line cancelled: nothing was moved, and the screen says so instead of "done"
+                val allCancelled = plan.isNotEmpty() && plan.all { it.cancelled }
+                val shown = if (allCancelled) result.copy(acceptedGroupIds = emptySet()) else result
+                lastResult = shown
                 lastDoneBytes = 0L
                 lastTotalBytes = 0L
+                plan = emptyList()
+                planRole = null
                 role = if (sending) Role.SEND else Role.RECEIVE
-                TransferSession.post(TransferState.Finished(role, result, appsSnapshot(), sessionOpen = true))
+                TransferSession.post(TransferState.Finished(role, shown, appsSnapshot(), sessionOpen = true))
                 publishQueued()
                 updateNotification("الاتصال قائم، يمكنك إرسال أو استلام المزيد", -1)
             }
@@ -595,6 +723,8 @@ class TransferService : Service() {
                     updateNotification("انقطع النقل", -1)
                 } else {
                     interrupted = false
+                    plan = emptyList()
+                    planRole = null
                     TransferSession.post(
                         TransferState.Finished(
                             role, TransferResult(emptySet(), emptyList()), appsSnapshot(),
@@ -637,7 +767,11 @@ class TransferService : Service() {
                 } else if (done != null) {
                     TransferSession.post(TransferState.Finished(role, done, appsSnapshot(), sessionOpen = true))
                 } else {
-                    TransferSession.post(TransferState.Running(role, 0, 0))
+                    // a batch that is still moving keeps its list on screen
+                    TransferSession.post(
+                        if (plan.isNotEmpty()) TransferState.Running(role, lastDoneBytes, lastTotalBytes, plan)
+                        else TransferState.Running(role, 0, 0)
+                    )
                 }
                 updateNotification("عاد الاتصال", -1)
             }
@@ -646,6 +780,8 @@ class TransferService : Service() {
         override fun onPeerGone() {
             synchronized(listenerLock) {
                 peerGone = true
+                plan = emptyList()
+                planRole = null
                 if (userCancelled) return
                 TransferSession.postQueued(0)
 

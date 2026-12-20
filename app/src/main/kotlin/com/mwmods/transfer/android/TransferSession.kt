@@ -3,6 +3,7 @@
 
 package com.mwmods.transfer.android
 
+import com.mwmods.transfer.core.BatchItem
 import com.mwmods.transfer.core.BrowserClient
 import com.mwmods.transfer.core.FileSource
 import com.mwmods.transfer.core.GroupOffer
@@ -74,7 +75,16 @@ sealed interface TransferState {
     data class WaitingForReceiver(val link: SessionLink) : TransferState
     /** Receiver: the sender's offer is on screen; answer with TransferSession.accept(ids). */
     data class ChooseWhatToReceive(val offers: List<GroupOffer>, val note: String? = null) : TransferState
-    data class Running(val role: Role, val doneBytes: Long, val totalBytes: Long) : TransferState
+    /**
+     * A batch is moving. [items] is the list of what it holds (empty until the receiving phone knows what it accepted,
+     * and while sending): the screen draws one progress line per item from [doneBytes], see BatchItem.
+     */
+    data class Running(
+        val role: Role,
+        val doneBytes: Long,
+        val totalBytes: Long,
+        val items: List<BatchItem> = emptyList()
+    ) : TransferState
     /**
      * A batch broke in the middle (Wi-Fi dropped, a phone slept...). Nothing is lost: what arrived is kept and the
      * next try goes on from there. [kind] says who tries again; [attempt] / [maxAttempts] count the automatic tries.
@@ -146,6 +156,9 @@ object TransferSession {
     /** While a session is alive: "try again now" (cuts the wait before an automatic try, or runs the broken batch again). */
     @Volatile internal var retrier: (() -> Unit)? = null
 
+    /** While a session is alive: the user cancelled one line of the progress list (a file, or an app with its data). */
+    @Volatile internal var itemCanceller: ((BatchItem) -> Unit)? = null
+
     /** Browser mode: files to offer for download, and whether browsers may upload to this phone. */
     @Volatile var pendingBrowserFiles: List<FileSource> = emptyList()
     @Volatile var pendingBrowserUploads: Boolean = false
@@ -196,6 +209,14 @@ object TransferSession {
      */
     fun sendMore(groups: List<SendGroup>) {
         moreSender?.invoke(groups)
+    }
+
+    /**
+     * "Cancel this file" on one line of the list. Only that line stops; the rest of the batch carries on. Returns at
+     * once (the work is done on another thread), the screen changes when the state is posted.
+     */
+    fun cancelItem(item: BatchItem) {
+        itemCanceller?.invoke(item)
     }
 
     /** "Try again now" on the screen of a transfer that broke. */

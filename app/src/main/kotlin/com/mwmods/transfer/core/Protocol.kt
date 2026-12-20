@@ -11,7 +11,7 @@ import java.net.URLEncoder
 import java.security.SecureRandom
 
 /**
- * Wire format v2 (all integers big-endian, strings are DataOutputStream.writeUTF).
+ * Wire format (all integers big-endian, strings are DataOutputStream.writeUTF).
  *
  * Plaintext handshake (the session code is NEVER sent):
  *   client -> server : int MAGIC, byte VERSION, 64 bytes client ephemeral P-256 public key (X||Y)
@@ -26,10 +26,20 @@ import java.security.SecureRandom
  *   server -> client : OFFER   (groups, each with its file list)
  *   client -> server : ACCEPT  (ids of the groups the receiver wants)
  *   client -> server : RESUME  (what the receiver already holds of those files, see below)
- *   server -> client : for every accepted file, in order: long START, then the bytes from START to the end
- *                      of the file, then int CRC32 of the WHOLE file
+ *   server -> client : for every accepted file, in order: long START, then the bytes from START to the end of the
+ *                      file in chunks (int n > 0, then n bytes), then int 0 and the int CRC32 of the WHOLE file
  *   server -> client : int END_MARKER
- *   client -> server : FAILURES (files whose CRC did not match)
+ *   client -> server : byte MSG_FAILURES, then FAILURES (files whose CRC did not match)
+ *
+ * Cancelling one file (either phone, any time): the user can drop a single file without stopping the rest.
+ *   - START = -1 : the sender skips this file, nothing follows it (it was cancelled before it began)
+ *   - a chunk of -1 instead of 0 : the sender stopped this file half way, no CRC follows
+ *   - START = -2 or a chunk of -2, then int group, int file : a notice "this file was cancelled", valid wherever
+ *     a START or a chunk could be; the file itself is dealt with when its turn comes
+ *   - client -> server, any time between RESUME and the final answer : byte MSG_CANCEL, int group, int file
+ *   - RESUME offset = -1 : the receiver does not want this file at all
+ * A cancelled file counts as neither done nor failed. Files that already ended cannot be cancelled (if the receiver
+ * drops one in the very moment its last byte is on the wire, the sender still counts it as sent).
  *
  * Resuming: when a transfer breaks, the receiver keeps what arrived (a half-written file, and the files that
  * were complete). The next attempt offers the same files again; the receiver answers RESUME with, for every file
@@ -42,13 +52,23 @@ import java.security.SecureRandom
 object Protocol {
     const val MAGIC = 0x4D574431        // "MWD1"
     const val END_MARKER = 0x454E4421   // "END!"
-    const val VERSION = 4
+    const val VERSION = 5
 
     // Two-way sessions (Session.kt): the first byte a phone sends inside the encrypted channel.
     const val MODE_PULL = 0       // the host sends a queued batch to the guest
     const val MODE_PUSH = 1       // the guest sends a batch to the host
     const val MODE_CONTROL = 2    // long-lived channel: the host tells the guest "come and pull"
     const val CTRL_NOTIFY = 1     // host -> guest on the control channel: a new batch is waiting
+
+    // Per-file cancel (see the wire description above).
+    const val START_SKIPPED = -1L
+    const val START_NOTICE = -2L
+    const val CHUNK_END = 0
+    const val CHUNK_ABORT = -1
+    const val CHUNK_NOTICE = -2
+    const val RESUME_CANCELLED = -1L
+    const val MSG_CANCEL = 1      // receiver -> sender: "I do not want this file (any more)"
+    const val MSG_FAILURES = 2    // receiver -> sender: the final answer
 
     const val STATUS_OK = 0
     const val STATUS_BAD_VERSION = 2
@@ -329,7 +349,10 @@ internal fun DataInputStream.readFailures(maxCount: Int): List<FailedFile> {
     return list
 }
 
-/** What the receiver holds of one file from an earlier attempt: [offset] bytes whose CRC32 is [crc]. offset == size means the file is complete. */
+/**
+ * What the receiver holds of one file from an earlier attempt: [offset] bytes whose CRC32 is [crc]. offset == size means
+ * the file is complete; offset == [Protocol.RESUME_CANCELLED] means the user cancelled the file.
+ */
 class ResumeEntry(val groupId: Int, val fileIndex: Int, val offset: Long, val crc: Int)
 
 internal fun DataOutputStream.writeResume(entries: List<ResumeEntry>) {
@@ -355,4 +378,11 @@ internal fun DataInputStream.readResume(maxCount: Int): List<ResumeEntry> {
         list.add(ResumeEntry(groupId, fileIndex, offset, crc))
     }
     return list
+}
+
+/** A file that one phone cancelled: the receiver tells the sender with this message, the sender tells the receiver with a notice. */
+internal fun DataOutputStream.writeCancelMessage(groupId: Int, fileIndex: Int) {
+    writeByte(Protocol.MSG_CANCEL)
+    writeInt(groupId)
+    writeInt(fileIndex)
 }

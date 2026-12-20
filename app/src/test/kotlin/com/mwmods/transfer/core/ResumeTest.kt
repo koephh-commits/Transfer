@@ -258,11 +258,18 @@ class ResumeTest {
         channel.output.writeAccept(setOf(1))
         channel.output.writeResume(listOf(ResumeEntry(1, 0, 999_999, 123)))
         assertEquals(0L, channel.input.readLong())
-        val data = ByteArray(10_000)
-        channel.input.readFully(data)
-        assertArrayEquals(f.readBytes(), data)
+        val data = java.io.ByteArrayOutputStream()
+        while (true) {
+            val n = channel.input.readInt()   // chunks: a length, then that many bytes; 0 ends the file
+            if (n == Protocol.CHUNK_END) break
+            val chunk = ByteArray(n)
+            channel.input.readFully(chunk)
+            data.write(chunk)
+        }
+        assertArrayEquals(f.readBytes(), data.toByteArray())
         channel.input.readInt()   // CRC
         assertEquals(Protocol.END_MARKER, channel.input.readInt())
+        channel.output.writeByte(Protocol.MSG_FAILURES)
         channel.output.writeFailures(emptyList())
         sender.thread.join(10_000)
         if (sender.error != null) fail(sender.error.toString())

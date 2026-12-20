@@ -23,8 +23,8 @@ android {
         minSdk = 21
         // 34 عمدًا: الهدف 35 يفرض الرسم تحت أشرطة النظام على أندرويد 15 والواجهة لا تعالج الـ insets
         targetSdk = 34
-        versionCode = 16
-        versionName = "5.8.4"
+        versionCode = 19
+        versionName = "5.9.1"
     }
 
     signingConfigs {
@@ -38,9 +38,18 @@ android {
         }
     }
 
+    // لغات التطبيق: العربية والإنجليزية فقط؛ ترجمات المكتبات (appcompat وغيرها) للغات أخرى تُحذف من الـ APK
+    androidResources {
+        localeFilters += listOf("ar", "en")
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // أكبر سبب لحجم الـ APK كان مكتبة الأيقونات الموسّعة (آلاف الأيقونات لا يُستخدم منها إلا القليل) مع إيقاف التصغير.
+            // R8 يزيل كل ما لا يُستخدم من الكود والمكتبات، وتصغير الموارد يزيل ما لا يُشار إليه. الأسماء تبقى كما هي (انظر proguard-rules.pro).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // بدون keystore.properties (بناء محلي للتجربة فقط) يُوقَّع بمفتاح debug؛ هذا الـ APK لا يحدّث النسخة المنشورة
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
@@ -63,6 +72,10 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            // ملفات للتصحيح والأدوات فقط، لا يقرؤها التطبيق وقت التشغيل
+            excludes += "DebugProbesKt.bin"
+            excludes += "/kotlin-tooling-metadata.json"
+            excludes += "/META-INF/*.version"
         }
     }
 }

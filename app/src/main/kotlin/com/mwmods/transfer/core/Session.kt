@@ -59,6 +59,12 @@ interface SessionListener {
     /** A batch is about to move. [sending] is from this phone's point of view. */
     fun onRoundStarted(sending: Boolean) {}
 
+    /** What this phone accepted of a batch, in the order it arrives: called when a receiving batch starts (again after a break). */
+    fun onRoundPlan(sending: Boolean, groups: List<GroupOffer>) {}
+
+    /** The user of either phone cancelled one file of the current batch; the rest carries on. May also be called right after [onRoundPlan]. */
+    fun onFileCancelled(sending: Boolean, groupId: Int, fileIndex: Int) {}
+
     /** Throttled progress of the current batch. */
     fun onProgress(sending: Boolean, doneBytes: Long, totalBytes: Long) {}
 
@@ -104,6 +110,10 @@ internal fun isRetryable(e: Throwable): Boolean =
 private fun roundListener(listener: SessionListener, sending: Boolean): TransferListener =
     object : TransferListener {
         override fun onConnected() = listener.onRoundStarted(sending)
+
+        override fun onPlan(groups: List<GroupOffer>) = listener.onRoundPlan(sending, groups)
+
+        override fun onFileCancelled(groupId: Int, fileIndex: Int) = listener.onFileCancelled(sending, groupId, fileIndex)
 
         override fun onProgress(groupId: Int, fileIndex: Int, doneBytes: Long, totalBytes: Long) =
             listener.onProgress(sending, doneBytes, totalBytes)
@@ -392,6 +402,15 @@ class SessionHost(
         }
     }
 
+    /** The batch that is moving right now (one at a time), whichever way it goes. */
+    @Volatile private var activeRound: FileCanceller? = null
+
+    /**
+     * Cancels one file of the batch that is moving right now; the rest carries on. From any thread, never blocks.
+     * true = cancelled, false = that file already ended (or is not in the batch), null = no batch is moving at this moment.
+     */
+    fun cancelFile(groupId: Int, fileIndex: Int): Boolean? = activeRound?.cancelFile(groupId, fileIndex)
+
     /** The guest asked for the next queued batch. */
     private fun servePull(sock: Socket, channel: SecureStreams) {
         roundLock.lock()
@@ -402,6 +421,7 @@ class SessionHost(
             channel.output.flush()
             if (batch == null) return
             val sender = FileTransferSender(token, batch, roundListener(listener, true))
+            activeRound = sender
             val result = sender.transmit(sock, channel)
             listener.onRoundFinished(true, result, emptyList())
         } catch (e: AckLostException) {
@@ -412,6 +432,7 @@ class SessionHost(
             if (batch != null && isRetryable(e)) outbox.addFirst(batch)
             if (!cancelled) listener.onRoundFailed(true, e)
         } finally {
+            activeRound = null
             roundLock.unlock()
         }
     }
@@ -428,6 +449,7 @@ class SessionHost(
                 chooser = round.chooser,
                 listener = roundListener(listener, false)
             )
+            activeRound = receiver
             try {
                 val result = receiver.collect(sock, channel)
                 round.finished()
@@ -439,6 +461,7 @@ class SessionHost(
         } catch (e: Throwable) {
             if (!cancelled) listener.onRoundFailed(false, e)
         } finally {
+            activeRound = null
             roundLock.unlock()
         }
     }
@@ -662,10 +685,20 @@ class SessionGuest(
         }
     }
 
+    /** The batch that is moving right now (one at a time), whichever way it goes. */
+    @Volatile private var activeRound: FileCanceller? = null
+
+    /**
+     * Cancels one file of the batch that is moving right now; the rest carries on. From any thread, never blocks.
+     * true = cancelled, false = that file already ended (or is not in the batch), null = no batch is moving at this moment.
+     */
+    fun cancelFile(groupId: Int, fileIndex: Int): Boolean? = activeRound?.cancelFile(groupId, fileIndex)
+
     private fun push(groups: List<SendGroup>) {
         val round = dial(Protocol.MODE_PUSH)
         try {
             val sender = FileTransferSender(link.token, groups, roundListener(listener, true))
+            activeRound = sender
             val result = try {
                 sender.transmit(round.sock, round.channel)
             } catch (e: AckLostException) {
@@ -673,6 +706,7 @@ class SessionGuest(
             }
             listener.onRoundFinished(true, result, emptyList())
         } finally {
+            activeRound = null
             drop(round.sock)
         }
     }
@@ -694,6 +728,7 @@ class SessionGuest(
                 chooser = memory.chooser,
                 listener = roundListener(listener, false)
             )
+            activeRound = receiver
             try {
                 val result = receiver.collect(round.sock, round.channel)
                 memory.finished()
@@ -703,6 +738,7 @@ class SessionGuest(
                 throw e
             }
         } finally {
+            activeRound = null
             drop(round.sock)
         }
     }

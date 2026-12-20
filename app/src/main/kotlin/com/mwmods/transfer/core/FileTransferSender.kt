@@ -4,6 +4,7 @@
 package com.mwmods.transfer.core
 
 import java.io.BufferedInputStream
+import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -23,8 +24,9 @@ class FileTransferSender(
     private val groups: List<SendGroup>,
     private val listener: TransferListener? = null,
     private val stallTimeoutMs: Long = Protocol.STALL_TIMEOUT_MS
-) {
+) : FileCanceller {
     @Volatile private var cancelled = false
+    @Volatile private var book: CancelBook? = null
     @Volatile private var server: ServerSocket? = null
     @Volatile private var client: Socket? = null
 
@@ -117,7 +119,43 @@ class FileTransferSender(
         }
     }
 
-    private fun slot(groupId: Int, fileIndex: Int): Long = (groupId.toLong() shl 32) or (fileIndex.toLong() and 0xFFFFFFFFL)
+    override fun cancelFile(groupId: Int, fileIndex: Int): Boolean? {
+        val b = book ?: return null
+        return when (b.request(slotOf(groupId, fileIndex))) {
+            CancelBook.Request.NEW -> {
+                listener?.onFileCancelled(groupId, fileIndex)
+                true
+            }
+            CancelBook.Request.ALREADY -> true
+            else -> false
+        }
+    }
+
+    /** The receiver cancelled a file: it is dropped when its turn comes (or at once when it is the one moving). */
+    private fun learn(slot: Long) {
+        val b = book ?: return
+        if (b.learned(slot)) listener?.onFileCancelled(groupOfSlot(slot), fileOfSlot(slot))
+    }
+
+    /** Takes in what the receiver said meanwhile; never waits. */
+    private fun listen(channel: SecureStreams) {
+        while (channel.hasIncoming()) {
+            when (val type = channel.input.readUnsignedByte()) {
+                Protocol.MSG_CANCEL -> learn(slotOf(channel.input.readInt(), channel.input.readInt()))
+                else -> throw IOException("Unexpected message from the receiver: $type")
+            }
+        }
+    }
+
+    /** Tells the receiver about files cancelled here. [atStart] = we are between two files, otherwise between two chunks. */
+    private fun tell(output: DataOutputStream, atStart: Boolean) {
+        val b = book ?: return
+        for (slot in b.takeUntold()) {
+            if (atStart) output.writeLong(Protocol.START_NOTICE) else output.writeInt(Protocol.CHUNK_NOTICE)
+            output.writeInt(groupOfSlot(slot))
+            output.writeInt(fileOfSlot(slot))
+        }
+    }
 
     /**
      * The transfer itself, over an already authenticated channel. Used directly by two-way sessions
@@ -138,11 +176,17 @@ class FileTransferSender(
 
         val chosen = groups.filter { it.id in accepted }
         val totalFiles = chosen.sumOf { it.sources.size }
+        val book = CancelBook(chosen.map { it.offer })
+        this.book = book
+        listener?.onPlan(chosen.map { it.offer })   // the screen lists the files now
 
         // What the receiver already holds of these files (it may take a while to read a big half-written file).
         sock.soTimeout = Protocol.RESUME_TIMEOUT_MS
         val resume = HashMap<Long, ResumeEntry>()
-        for (entry in input.readResume(totalFiles)) resume[slot(entry.groupId, entry.fileIndex)] = entry
+        for (entry in input.readResume(totalFiles)) {
+            val slot = slotOf(entry.groupId, entry.fileIndex)
+            if (entry.offset == Protocol.RESUME_CANCELLED) learn(slot) else resume[slot] = entry
+        }
         sock.soTimeout = Protocol.USER_DECISION_TIMEOUT_MS
 
         val progress = Progress(chosen.sumOf { g -> g.sources.sumOf { it.size } }, listener)
@@ -153,10 +197,11 @@ class FileTransferSender(
         try {
             for (group in chosen) {
                 for ((index, source) in group.sources.withIndex()) {
-                    sendFile(source, output, buf, progress, watchdog, group.id, index, resume[slot(group.id, index)])
-                    listener?.onFileDone(group.id, index)
+                    val sent = sendFile(source, channel, book, buf, progress, watchdog, group.id, index, resume[slotOf(group.id, index)])
+                    if (sent) listener?.onFileDone(group.id, index)
                 }
             }
+            chosen.lastOrNull { it.sources.isNotEmpty() }?.let { progress.finish(it.id, it.sources.lastIndex) }
             output.writeInt(Protocol.END_MARKER)
             output.flush()
         } finally {
@@ -164,7 +209,7 @@ class FileTransferSender(
         }
 
         val failed = try {
-            input.readFailures(totalFiles)
+            awaitAnswer(input, totalFiles)
         } catch (e: IOException) {
             // all of it was sent: the data is on the other side even though its last word did not reach us
             throw AckLostException(accepted, e)
@@ -172,16 +217,37 @@ class FileTransferSender(
         return TransferResult(accepted, failed)
     }
 
+    /** The receiver's final answer; it may still say "cancelled" about a file before it. */
+    private fun awaitAnswer(input: DataInputStream, totalFiles: Int): List<FailedFile> {
+        while (true) {
+            when (val type = input.readUnsignedByte()) {
+                Protocol.MSG_CANCEL -> learn(slotOf(input.readInt(), input.readInt()))
+                Protocol.MSG_FAILURES -> return input.readFailures(totalFiles)
+                else -> throw IOException("Unexpected message from the receiver: $type")
+            }
+        }
+    }
+
+    /** Sends one file. false = it was cancelled (by either phone) and not sent, or not all of it. */
     private fun sendFile(
         source: FileSource,
-        output: DataOutputStream,
+        channel: SecureStreams,
+        book: CancelBook,
         buf: ByteArray,
         progress: Progress,
         watchdog: Watchdog,
         groupId: Int,
         fileIndex: Int,
         held: ResumeEntry?
-    ) {
+    ): Boolean {
+        val output = channel.output
+        val slot = slotOf(groupId, fileIndex)
+
+        // cancelled before it began: nothing is read, nothing is sent but the news
+        listen(channel)
+        tell(output, atStart = true)
+        if (book.isCancelled(slot)) return skipped(output, book, progress, slot, source.size)
+
         var crc = CRC32()
         var stream = source.open()
         try {
@@ -197,6 +263,10 @@ class FileTransferSender(
                     stream = source.open()
                     crc = CRC32()
                 }
+                // checking a big half-written file takes a while: the user may have cancelled it meanwhile
+                listen(channel)
+                tell(output, atStart = true)
+                if (book.isCancelled(slot)) return skipped(output, book, progress, slot, source.size)
             }
 
             output.writeLong(start)
@@ -204,17 +274,43 @@ class FileTransferSender(
             var remaining = source.size - start
             while (remaining > 0) {
                 if (cancelled) throw IOException("Cancelled")
+                listen(channel)
+                tell(output, atStart = false)
+                if (book.isCancelled(slot)) return aborted(output, book, progress, slot, remaining)
                 val n = stream.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
                 if (n < 0) throw IOException("File changed during transfer: ${source.relPath}")
+                output.writeInt(n)
                 output.write(buf, 0, n)
                 crc.update(buf, 0, n)
                 remaining -= n
                 progress.add(groupId, fileIndex, n)
                 watchdog.ping()
             }
+            listen(channel)
+            tell(output, atStart = false)
+            // the point of no return: a file that is whole on the wire cannot be cancelled any more
+            if (!book.freeze(slot)) return aborted(output, book, progress, slot, 0)
+            output.writeInt(Protocol.CHUNK_END)
             output.writeInt(crc.value.toInt())
+            return true
         } finally {
             runCatching { stream.close() }
         }
+    }
+
+    /** The file is not sent at all: the receiver is told with START = -1; the bar moves past its bytes. */
+    private fun skipped(output: DataOutputStream, book: CancelBook, progress: Progress, slot: Long, size: Long): Boolean {
+        output.writeLong(Protocol.START_SKIPPED)
+        progress.skip(size)
+        book.finish(slot)
+        return false
+    }
+
+    /** The file stops half way: the receiver is told with a chunk of -1; the bar moves past what was not sent. */
+    private fun aborted(output: DataOutputStream, book: CancelBook, progress: Progress, slot: Long, remaining: Long): Boolean {
+        output.writeInt(Protocol.CHUNK_ABORT)
+        progress.skip(remaining)
+        book.finish(slot)
+        return false
     }
 }

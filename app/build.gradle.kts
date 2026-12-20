@@ -23,8 +23,11 @@ android {
         minSdk = 21
         // 34 عمدًا: الهدف 35 يفرض الرسم تحت أشرطة النظام على أندرويد 15 والواجهة لا تعالج الـ insets
         targetSdk = 34
-        versionCode = 19
-        versionName = "5.9.1"
+        // لغات التطبيق: العربية والإنجليزية فقط؛ ترجمات المكتبات (appcompat وغيرها) للغات أخرى تُحذف من الـ APK
+        // (resourceConfigurations هو الاسم في AGP 8.7؛ localeFilters لا يوجد إلا من 8.8)
+        resourceConfigurations += listOf("ar", "en")
+        versionCode = 20
+        versionName = "5.9.2"
     }
 
     signingConfigs {
@@ -36,11 +39,6 @@ android {
                 keyPassword = keystoreProps.getProperty("keyPassword")
             }
         }
-    }
-
-    // لغات التطبيق: العربية والإنجليزية فقط؛ ترجمات المكتبات (appcompat وغيرها) للغات أخرى تُحذف من الـ APK
-    androidResources {
-        localeFilters += listOf("ar", "en")
     }
 
     buildTypes {

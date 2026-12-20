@@ -256,6 +256,7 @@ are not offered through a browser, because a browser cannot install them.
 |---|---|
 | `INTERNET`, `ACCESS_NETWORK_STATE`, `CHANGE_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_STATE` | the local sockets between the phones, joining and leaving the temporary Wi-Fi |
 | `NEARBY_WIFI_DEVICES` (13+, never for location), `ACCESS_FINE_LOCATION` (up to 12) | starting the private hotspot |
+| `ACCESS_LOCAL_NETWORK` (17+, same *Nearby devices* group) | Android 17 fails every socket to or from the other phone (EACCES) without it, so it is asked at start-up and before a receive |
 | `CAMERA` (optional hardware) | scanning the QR code |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `WAKE_LOCK`, `POST_NOTIFICATIONS` | keeping a transfer alive with its progress notification |
 | `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO` (13+), `READ_EXTERNAL_STORAGE` (up to 12), `WRITE_EXTERNAL_STORAGE` (up to 10) | the photo, video and music pickers and the Library |

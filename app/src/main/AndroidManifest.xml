@@ -20,6 +20,9 @@
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="s"/>
 
+    <!-- أندرويد 17: حماية الشبكة المحلية تفشل كل اتصال بين الهاتفين (EACCES) بدون هذا الإذن. هو ضمن مجموعة «الأجهزة القريبة» نفسها -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK"/>
+
     <!-- أندرويد 10 وما دون: الملفات والداتا وOBB بدون SAF -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
     <!-- القراءة مطلوبة حتى أندرويد 12 لمتصفح الصور والفيديو والملفات الداخلي -->

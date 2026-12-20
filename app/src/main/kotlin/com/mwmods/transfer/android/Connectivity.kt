@@ -85,6 +85,35 @@ object WifiHelper {
         ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
     }
 
+    /**
+     * Android 17+: local-network protection fails every socket to or from the other phone with EACCES unless the app
+     * holds these (the "Nearby devices" group). Needed on every path that talks to the other phone, hotspot or not.
+     */
+    fun localNetworkPermissions(): List<String> =
+        if (Build.VERSION.SDK_INT >= 37) {
+            listOf("android.permission.NEARBY_WIFI_DEVICES", "android.permission.ACCESS_LOCAL_NETWORK")
+        } else {
+            emptyList()
+        }
+
+    fun missingLocalNetworkPermissions(context: Context): List<String> = localNetworkPermissions().filter {
+        ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+    }
+
+    /** True when [e] (or one of its causes) is the EACCES that Android 17 gives to a blocked local-network socket. */
+    fun isLocalNetworkBlock(e: Throwable): Boolean {
+        if (Build.VERSION.SDK_INT < 37) return false
+        var t: Throwable? = e
+        var depth = 0
+        while (t != null && depth < 6) {
+            if (t is java.net.SocketException && t.message?.contains("EACCES") == true) return true
+            if (t is android.system.ErrnoException && t.errno == android.system.OsConstants.EACCES) return true
+            t = t.cause
+            depth++
+        }
+        return false
+    }
+
     /** Android 8-12 refuse to start a local hotspot while the Location switch is off. */
     fun needsLocationSwitch(): Boolean = Build.VERSION.SDK_INT in 26..32
 

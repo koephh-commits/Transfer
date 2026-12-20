@@ -70,6 +70,8 @@ class BrowserServer(
         fun onJoinRequest(client: BrowserClient) {}
         fun onClientChanged(client: BrowserClient) {}
         fun onEvent(client: BrowserClient, event: BrowserEvent) {}
+        /** The listening socket failed while the server was meant to run (Android 17 gives EACCES when local-network access is blocked). */
+        fun onServerError(e: IOException) {}
     }
 
     private class Request(
@@ -152,6 +154,7 @@ class BrowserServer(
             val connection = try {
                 socket.accept()
             } catch (e: IOException) {
+                if (running) listener.onServerError(e)
                 break
             }
             try {

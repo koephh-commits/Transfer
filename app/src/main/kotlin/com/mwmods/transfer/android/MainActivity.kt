@@ -430,6 +430,7 @@ private fun RequestBasicPermissions() {
         val wanted = ArrayList<String>()
         if (Build.VERSION.SDK_INT <= 29) wanted.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         if (Build.VERSION.SDK_INT >= 33) wanted.add("android.permission.POST_NOTIFICATIONS")
+        wanted.addAll(WifiHelper.localNetworkPermissions())   // Android 17+: without it every socket to the other phone fails
         val missing = wanted.filter {
             ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
         }
@@ -593,9 +594,27 @@ internal fun HomeScreen(
     // the app ended abruptly last time: a card says so, with the way to see why
     var showCrashNote by remember { mutableStateOf(CrashLog.hasUnseen(context)) }
 
-    fun beginReceive(link: SessionLink) {
+    fun startReceiveNow(link: SessionLink) {
         TransferSession.pendingReceive = link
         startTransfer(context, TransferService.ACTION_RECEIVE)
+    }
+
+    // Android 17: without the local-network permission the connection to the sender fails with EACCES,
+    // so it is asked for before the receive starts; the receive goes on whatever the answer is
+    var receiveAfterPermission by remember { mutableStateOf<SessionLink?>(null) }
+    val localNetworkLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        receiveAfterPermission?.let { startReceiveNow(it) }
+        receiveAfterPermission = null
+    }
+
+    fun beginReceive(link: SessionLink) {
+        val missing = WifiHelper.missingLocalNetworkPermissions(context)
+        if (missing.isEmpty()) {
+            startReceiveNow(link)
+        } else {
+            receiveAfterPermission = link
+            localNetworkLauncher.launch(missing.toTypedArray())
+        }
     }
 
     val wifiPanel = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {

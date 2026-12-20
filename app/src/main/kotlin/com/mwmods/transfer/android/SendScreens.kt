@@ -262,26 +262,31 @@ internal fun rememberStartGate(onReady: () -> Unit): () -> Unit {
     val latest by rememberUpdatedState(onReady)
     var showLocationDialog by remember { mutableStateOf(false) }
     var permissionsGranted by remember { mutableStateOf(false) }
+    // Android 17: the local-network permission is asked once per screen and never blocks (a refusal ends in a clear message)
+    var askedLocalNetwork by remember { mutableStateOf(false) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        if (grants.values.all { it }) {
-            permissionsGranted = true
-        } else {
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
+        askedLocalNetwork = true
+        val hotspotStillMissing = LocalAddress.find() == null && WifiHelper.missingHotspotPermissions(context).isNotEmpty()
+        if (hotspotStillMissing) {
             Toast.makeText(context, "الإذن مطلوب لتشغيل الشبكة المؤقتة", Toast.LENGTH_LONG).show()
+        } else {
+            permissionsGranted = true
         }
     }
 
     val attempt: () -> Unit = {
         var ready = true
-        if (LocalAddress.find() == null) {
-            val missing = WifiHelper.missingHotspotPermissions(context)
-            if (missing.isNotEmpty()) {
-                permissionLauncher.launch(missing.toTypedArray())
-                ready = false
-            } else if (WifiHelper.needsLocationSwitch() && !WifiHelper.isLocationSwitchOn(context)) {
-                showLocationDialog = true
-                ready = false
-            }
+        val noNetwork = LocalAddress.find() == null
+        val ask = LinkedHashSet<String>()
+        if (noNetwork) ask.addAll(WifiHelper.missingHotspotPermissions(context))
+        if (!askedLocalNetwork) ask.addAll(WifiHelper.missingLocalNetworkPermissions(context))
+        if (ask.isNotEmpty()) {
+            permissionLauncher.launch(ask.toTypedArray())
+            ready = false
+        } else if (noNetwork && WifiHelper.needsLocationSwitch() && !WifiHelper.isLocationSwitchOn(context)) {
+            showLocationDialog = true
+            ready = false
         }
         if (ready) latest()
     }

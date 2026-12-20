@@ -40,6 +40,7 @@ import com.mwmods.transfer.core.TransferResult
 import com.mwmods.transfer.core.VersionMismatchException
 import com.mwmods.transfer.core.isRetryable
 import java.io.EOFException
+import java.io.IOException
 import java.io.File
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -150,6 +151,13 @@ class TransferService : Service() {
             TransferSession.reset()
         } else if (e is NetworkProblem) {
             TransferSession.post(TransferState.Failed(e.message ?: "تعذّر تجهيز الاتصال", e.fix))
+        } else if (WifiHelper.isLocalNetworkBlock(e)) {
+            TransferSession.post(
+                TransferState.Failed(
+                    "أندرويد 17 منع التطبيق من الاتصال بالجهاز الآخر (حماية الشبكة المحلية). اسمح له بإذن «الأجهزة القريبة» من أذونات التطبيق ثم أعد المحاولة",
+                    NetworkFix.APP_SETTINGS
+                )
+            )
         } else {
             TransferSession.post(TransferState.Failed(describe(e)))
         }
@@ -281,8 +289,14 @@ class TransferService : Service() {
             )
         }
 
+        val serverFailure = AtomicReference<Throwable?>(null)
         val server = BrowserServer(token, files, uploadSink, object : BrowserServer.Listener {
             override fun onContact(ip: String) = publish()
+
+            override fun onServerError(e: IOException) {
+                serverFailure.set(e)
+                browserStop?.countDown()
+            }
 
             override fun onJoinRequest(client: BrowserClient) = publish()
 
@@ -319,6 +333,7 @@ class TransferService : Service() {
             TransferSession.browserAdder = null
             server.stop()
         }
+        serverFailure.get()?.let { throw it }   // reported by fail(): the page would otherwise just never open
         TransferSession.reset()
     }
 

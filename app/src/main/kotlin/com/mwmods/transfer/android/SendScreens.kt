@@ -801,7 +801,6 @@ private fun AppsTab(
                                 Checkbox(checked = checked, onCheckedChange = null)
                             }
                             if (checked && !browser && GameData.supportedAny()) {
-                                Spacer(Modifier.height(6.dp))
                                 ExtrasRow(app, selection, onToggleExtra)
                             }
                         }
@@ -812,46 +811,60 @@ private fun AppsTab(
     }
 }
 
+/** What [GameData.hasContent] answered for one game folder; [hasContent] null = it cannot be known. */
+private class ExtraCheck(val hasContent: Boolean?)
+
+/** The answers so far, so that a row drawn again (tick, scroll) starts from the last one and does not jump. */
+private val extraChecks = mutableMapOf<String, ExtraCheck>()
+
 /** "+ OBB" / "+ بيانات" for a ticked app, shown only when the folder has something to send. */
 @Composable
 private fun ExtrasRow(app: InstalledApp, selection: SendSelection, onToggle: (InstalledApp, DataArea) -> Unit) {
     val context = LocalContext.current
+    val shown = ArrayList<DataArea>()
+    for (area in DataArea.values().filter { GameData.supported(it) }) {
+        val id = "${app.packageName}|${area.name}"
+        val check = produceState(initialValue = extraChecks[id], app.packageName, area) {
+            val answer = withContext(Dispatchers.IO) { ExtraCheck(GameData.hasContent(context, area, app.packageName)) }
+            extraChecks[id] = answer
+            value = answer
+        }.value
+        // nothing is drawn before the answer is in: a box that shows and then goes makes the list jump
+        if (check != null && check.hasContent != false) shown.add(area)
+    }
+    if (shown.isEmpty()) return   // and no empty space either, the card keeps its height
+
     Row(
-        Modifier.padding(start = 56.dp, top = 2.dp),
+        Modifier.padding(start = 56.dp, top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        for (area in DataArea.values().filter { GameData.supported(it) }) {
-            val available by produceState<Boolean?>(initialValue = null, app.packageName, area) {
-                value = withContext(Dispatchers.IO) { GameData.hasContent(context, area, app.packageName) }
-            }
-            if (available != false) {
-                val key = "${app.packageName}|${area.name}"
-                val selected = key in selection.extras
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                            else MaterialTheme.colorScheme.surfaceVariant
-                        )
-                        .clickable { onToggle(app, area) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = selected,
-                            onCheckedChange = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "+ ${area.label}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+        for (area in shown) {
+            val key = "${app.packageName}|${area.name}"
+            val selected = key in selection.extras
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                        else MaterialTheme.colorScheme.surfaceVariant
+                    )
+                    .clickable { onToggle(app, area) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = selected,
+                        onCheckedChange = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "+ ${area.label}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

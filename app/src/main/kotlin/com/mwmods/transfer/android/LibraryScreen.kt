@@ -76,11 +76,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -106,6 +108,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mwmods.transfer.core.LibraryEntry
+import com.mwmods.transfer.core.LibraryPaths
 import com.mwmods.transfer.core.LibraryTab
 import com.mwmods.transfer.core.MultiSelection
 import com.mwmods.transfer.core.ReceiveCategory
@@ -154,23 +157,53 @@ private fun categoryColor(category: ReceiveCategory): Color = when (category) {
 }
 
 private fun entriesForTab(index: com.mwmods.transfer.core.LibraryIndex, tab: LibraryUiTab): List<LibraryEntry> = when (tab) {
-    LibraryUiTab.ALL -> index.all
+    LibraryUiTab.ALL -> index.folders() + index.files()
     LibraryUiTab.APPS -> index.of(LibraryTab.APPS)
     LibraryUiTab.VIDEOS -> index.of(LibraryTab.VIDEOS)
     LibraryUiTab.AUDIO -> index.of(LibraryTab.AUDIO)
     LibraryUiTab.IMAGES -> index.of(LibraryTab.IMAGES)
     LibraryUiTab.DOCS -> index.all.filter { DocTypes.isDocument(it.name) }
-    LibraryUiTab.FILES -> index.all.filter { it.category == ReceiveCategory.FILES && !DocTypes.isDocument(it.name) }
+    LibraryUiTab.FILES -> index.folders() + index.files().filter(::isOtherFile)
 }
+
+private fun isOtherFile(entry: LibraryEntry): Boolean =
+    entry.category == ReceiveCategory.FILES && !DocTypes.isDocument(entry.name)
 
 private fun searchLibrary(index: com.mwmods.transfer.core.LibraryIndex, tab: LibraryUiTab, query: String): List<LibraryEntry> {
-    val base = entriesForTab(index, tab)
     val q = query.trim().lowercase()
-    return if (q.isEmpty()) base else base.filter { it.name.lowercase().contains(q) || it.folder.lowercase().contains(q) }
+    if (q.isEmpty()) return entriesForTab(index, tab)
+    // a search also looks inside the folders, and finds folders by their name
+    val files = when (tab) {
+        LibraryUiTab.ALL -> index.all
+        LibraryUiTab.FILES -> index.all.filter(::isOtherFile)
+        else -> entriesForTab(index, tab)
+    }
+    val folders = if (tab == LibraryUiTab.ALL || tab == LibraryUiTab.FILES) index.allFolders else emptyList()
+    return folders.filter { it.name.lowercase().contains(q) } +
+        files.filter { it.name.lowercase().contains(q) || it.folder.lowercase().contains(q) }
 }
 
-private fun groupedEntries(all: List<LibraryEntry>): List<Triple<String, ImageVector, List<LibraryEntry>>> {
+/** What an open folder shows: its sub-folders, then its files; a search goes through everything inside it. */
+private fun searchFolder(index: com.mwmods.transfer.core.LibraryIndex, folder: String, query: String): List<LibraryEntry> {
+    val q = query.trim().lowercase()
+    if (q.isEmpty()) return index.folders(folder) + index.files(folder)
+    return index.allFolders.filter { LibraryPaths.isInside(it.relPath, folder) && it.name.lowercase().contains(q) } +
+        index.under(folder).filter { it.name.lowercase().contains(q) }
+}
+
+/** "2 مجلد • 15 ملف • 30 MB": the files inside the folders are counted too. */
+private fun summaryOf(context: android.content.Context, index: com.mwmods.transfer.core.LibraryIndex, entries: List<LibraryEntry>): String {
+    val folders = entries.count { it.isFolder }
+    val files = index.expand(entries)
+    val start = if (folders > 0) "$folders مجلد • " else ""
+    return start + "${files.size} ملف • " + Formatter.formatFileSize(context, files.sumOf { it.size })
+}
+
+private fun groupedEntries(index: com.mwmods.transfer.core.LibraryIndex): List<Triple<String, ImageVector, List<LibraryEntry>>> {
     val list = ArrayList<Triple<String, ImageVector, List<LibraryEntry>>>()
+    val folders = index.folders()
+    if (folders.isNotEmpty()) list.add(Triple("مجلدات", Icons.Default.Folder, folders))
+    val all = index.files()
     val apps = all.filter { it.category == ReceiveCategory.APPS }
     if (apps.isNotEmpty()) list.add(Triple("تطبيقات", Icons.Default.Android, apps))
     val videos = all.filter { it.category == ReceiveCategory.VIDEOS }
@@ -225,7 +258,10 @@ internal fun LibraryScreen(onBack: () -> Unit) {
     var focusSearch by remember { mutableStateOf(false) }
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selection by remember { mutableStateOf(newLibrarySelection()) }
-    var deleting by remember { mutableStateOf<List<LibraryItem>>(emptyList()) }
+    var deleting by remember { mutableStateOf<List<LibraryEntry>>(emptyList()) }
+    // the folder that is open (its path inside the app folder); null = the tabs
+    var openFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    val tabsState = rememberSaveableStateHolder()
     // the delete that is running (it may be waiting for the answer of a system dialog); only one at a time
     var deleteRun by remember { mutableStateOf<DeleteRun?>(null) }
 
@@ -241,15 +277,18 @@ internal fun LibraryScreen(onBack: () -> Unit) {
 
     val loaded = content
     val index = loaded?.index
-    val hasFiles = loaded != null && !loaded.needsPermission && loaded.index.all.isNotEmpty()
+    val hasFiles = loaded != null && !loaded.needsPermission &&
+        (loaded.index.all.isNotEmpty() || loaded.index.allFolders.isNotEmpty())
 
     // The files on screen, in the order they are drawn: a range of ticks follows this order.
-    val grouped = tab == LibraryUiTab.ALL && query.isBlank()
-    val shown: List<LibraryEntry> = remember(index, tab, query) {
-        if (index == null) emptyList() else searchLibrary(index, tab, query)
-    }
-    val order: List<LibraryEntry> = remember(index, tab, query) {
-        if (index == null) emptyList() else if (grouped) groupedEntries(index.all).flatMap { it.third } else shown
+    val order: List<LibraryEntry> = remember(index, tab, query, openFolder) {
+        val folder = openFolder
+        when {
+            index == null -> emptyList()
+            folder != null -> searchFolder(index, folder, query)
+            tab == LibraryUiTab.ALL && query.isBlank() -> groupedEntries(index).flatMap { it.third }
+            else -> searchLibrary(index, tab, query)
+        }
     }
 
     fun closeSearch() {
@@ -265,7 +304,25 @@ internal fun LibraryScreen(onBack: () -> Unit) {
     }
 
     fun openEntry(entry: LibraryEntry) {
-        loaded?.itemOf(entry)?.let { LibraryActions.open(context, it) }
+        if (entry.isFolder) {
+            if (searchOpen) closeSearch()
+            openFolder = entry.relPath
+        } else {
+            loaded?.itemOf(entry)?.let { LibraryActions.open(context, it) }
+        }
+    }
+
+    fun goUp() {
+        openFolder = openFolder?.let { LibraryPaths.containerOf(it).ifEmpty { null } }
+    }
+
+    fun shareEntries(entries: List<LibraryEntry>) {
+        val items = loaded?.itemsOf(entries).orEmpty()
+        if (items.isEmpty()) {
+            Toast.makeText(context, "المجلد فارغ", Toast.LENGTH_SHORT).show()
+        } else {
+            LibraryActions.shareMany(context, items)
+        }
     }
 
     fun onRowClick(entry: LibraryEntry) {
@@ -284,7 +341,11 @@ internal fun LibraryScreen(onBack: () -> Unit) {
 
     // a ticked file that is gone (deleted elsewhere) cannot be shared or deleted any more
     LaunchedEffect(content) {
-        content?.let { c -> selection = selection.retainOnly(c.items.mapTo(HashSet()) { it.entry.relPath }) }
+        content?.let { c ->
+            selection = selection.retainOnly((c.index.all + c.index.allFolders).mapTo(HashSet()) { it.relPath })
+            // the open folder is gone: go up to the nearest one that is still there
+            while (openFolder?.let { c.index.folder(it) == null } == true) goUp()
+        }
     }
     // nothing left in the library: the search and the ticking mode have nothing to work on
     LaunchedEffect(hasFiles, loaded == null) {
@@ -296,6 +357,7 @@ internal fun LibraryScreen(onBack: () -> Unit) {
 
     // registered in this order on purpose: the last one registered is asked first, so Back ends the ticking mode
     // before it closes the search, and both before it leaves the screen
+    BackHandler(enabled = openFolder != null) { goUp() }
     BackHandler(enabled = searchOpen) { closeSearch() }
     BackHandler(enabled = selecting) { exitSelection() }
 
@@ -307,10 +369,12 @@ internal fun LibraryScreen(onBack: () -> Unit) {
             hasFiles = hasFiles,
             searchOpen = searchOpen,
             allSelected = selection.allSelected(order),
+            folderName = openFolder?.substringAfterLast('/'),
             onNavigate = {
                 when {
                     selecting -> exitSelection()
                     searchOpen -> closeSearch()
+                    openFolder != null -> goUp()
                     else -> onBack()
                 }
             },
@@ -407,53 +471,6 @@ internal fun LibraryScreen(onBack: () -> Unit) {
             }
             else -> {
                 val libraryIndex = loaded.index
-                ScrollableTabRow(
-                    selectedTabIndex = tab.ordinal,
-                    edgePadding = 12.dp,
-                    containerColor = Color.Transparent,
-                    contentColor = MaterialTheme.colorScheme.primary
-                ) {
-                    for (t in LibraryUiTab.values()) {
-                        val count = entriesForTab(libraryIndex, t).size
-                        Tab(
-                            selected = t == tab,
-                            onClick = { scope.launch { pagerState.animateScrollToPage(t.ordinal) } },
-                            text = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(tabVectorIcon(t), contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(t.label, fontWeight = if (t == tab) FontWeight.Bold else FontWeight.Normal)
-                                    if (count > 0) {
-                                        Spacer(Modifier.width(4.dp))
-                                        Box(
-                                            Modifier
-                                                .clip(CircleShape)
-                                                .background(if (t == tab) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-                                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                                        ) {
-                                            Text(
-                                                "$count",
-                                                fontSize = 11.sp,
-                                                color = if (t == tab) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        )
-                    }
-                }
-                if (hasFiles) {
-                    val currentTabEntries = entriesForTab(libraryIndex, tab)
-                    val totalTabBytes = currentTabEntries.sumOf { it.size }
-                    Text(
-                        "${currentTabEntries.size} ملف • ${Formatter.formatFileSize(context, totalTabBytes)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp, start = 8.dp)
-                    )
-                }
-
                 val renderRow: @Composable (LibraryEntry) -> Unit = { entry ->
                     LibraryRow(
                         entry = entry,
@@ -463,88 +480,163 @@ internal fun LibraryScreen(onBack: () -> Unit) {
                         onClick = { onRowClick(entry) },
                         onLongClick = { onRowLongClick(entry) },
                         onOpen = { openEntry(entry) },
-                        onShare = { loaded.itemOf(entry)?.let { LibraryActions.share(context, it) } },
-                        onDelete = { loaded.itemOf(entry)?.let { deleting = listOf(it) } }
+                        onShare = { shareEntries(listOf(entry)) },
+                        onDelete = { deleting = listOf(entry) }
                     )
                 }
 
-                // One page per tab; a swipe moves between them (see the doc of this screen).
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                ) { page ->
-                    val pageTab = tabs[page]
-                    val pageShown = remember(libraryIndex, pageTab, query) { searchLibrary(libraryIndex, pageTab, query) }
-                    val pageGrouped = pageTab == LibraryUiTab.ALL && query.isBlank()
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                // the further a page is from the middle, the fainter it is (WardTube does the same)
-                                val away = abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
-                                alpha = 1f - 0.65f * away.coerceIn(0f, 1f)
+                val folderPath = openFolder
+                if (folderPath != null) {
+                    val rows = remember(libraryIndex, folderPath, query) { searchFolder(libraryIndex, folderPath, query) }
+                    Text(
+                        summaryOf(context, libraryIndex, rows),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp, start = 8.dp)
+                    )
+                    if (rows.isEmpty()) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text(
+                                if (query.isNotBlank()) "لا توجد نتائج لهذا البحث" else "المجلد فارغ",
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(24.dp)
+                            )
+                        }
+                    } else {
+                        // a new list for each folder, so that every folder opens at its top
+                        key(folderPath) {
+                            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp)) {
+                                items(rows, key = { it.relPath }) { entry -> renderRow(entry) }
                             }
+                        }
+                    }
+                } else {
+                    // keeps the scroll position of the tabs while a folder is open
+                    tabsState.SaveableStateProvider("tabs") {
+                    ScrollableTabRow(
+                        selectedTabIndex = tab.ordinal,
+                        edgePadding = 12.dp,
+                        containerColor = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.primary
                     ) {
-                        if (pageShown.isEmpty()) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    if (libraryIndex.all.isEmpty()) {
-                                        "لم تستلم أي ملفات بعد.\nكل ما تستلمه سيظهر هنا مرتبًا حسب النوع."
-                                    } else if (query.isNotBlank()) {
-                                        "لا توجد نتائج لهذا البحث"
-                                    } else {
-                                        "لا توجد ملفات في هذا القسم"
-                                    },
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(24.dp)
-                                )
-                            }
-                        } else {
-                            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
-                                if (pageGrouped) {
-                                    for ((title, vectorIcon, list) in groupedEntries(libraryIndex.all)) {
-                                        item(key = "header-$title") {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(top = 16.dp, bottom = 6.dp, start = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically
+                        for (t in LibraryUiTab.values()) {
+                            val count = entriesForTab(libraryIndex, t).size
+                            Tab(
+                                selected = t == tab,
+                                onClick = { scope.launch { pagerState.animateScrollToPage(t.ordinal) } },
+                                text = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(tabVectorIcon(t), contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(t.label, fontWeight = if (t == tab) FontWeight.Bold else FontWeight.Normal)
+                                        if (count > 0) {
+                                            Spacer(Modifier.width(4.dp))
+                                            Box(
+                                                Modifier
+                                                    .clip(CircleShape)
+                                                    .background(if (t == tab) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                                             ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(28.dp)
-                                                        .clip(CircleShape)
-                                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = vectorIcon,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                                Spacer(Modifier.width(8.dp))
                                                 Text(
-                                                    title,
-                                                    fontWeight = FontWeight.Bold,
-                                                    style = MaterialTheme.typography.titleMedium
-                                                )
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(
-                                                    "(${list.size})",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    "$count",
+                                                    fontSize = 11.sp,
+                                                    color = if (t == tab) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
                                         }
-                                        items(list, key = { it.relPath }) { entry -> renderRow(entry) }
                                     }
-                                } else {
-                                    items(pageShown, key = { it.relPath }) { entry -> renderRow(entry) }
+                                }
+                            )
+                        }
+                    }
+                    if (hasFiles) {
+                        Text(
+                            summaryOf(context, libraryIndex, entriesForTab(libraryIndex, tab)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp, start = 8.dp)
+                        )
+                    }
+
+                    // One page per tab; a swipe moves between them (see the doc of this screen).
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    ) { page ->
+                        val pageTab = tabs[page]
+                        val pageShown = remember(libraryIndex, pageTab, query) { searchLibrary(libraryIndex, pageTab, query) }
+                        val pageGrouped = pageTab == LibraryUiTab.ALL && query.isBlank()
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    // the further a page is from the middle, the fainter it is (WardTube does the same)
+                                    val away = abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                                    alpha = 1f - 0.65f * away.coerceIn(0f, 1f)
+                                }
+                        ) {
+                            if (pageShown.isEmpty()) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        if (libraryIndex.all.isEmpty() && libraryIndex.allFolders.isEmpty()) {
+                                            "لم تستلم أي ملفات بعد.\nكل ما تستلمه سيظهر هنا مرتبًا حسب النوع."
+                                        } else if (query.isNotBlank()) {
+                                            "لا توجد نتائج لهذا البحث"
+                                        } else {
+                                            "لا توجد ملفات في هذا القسم"
+                                        },
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(24.dp)
+                                    )
+                                }
+                            } else {
+                                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
+                                    if (pageGrouped) {
+                                        for ((title, vectorIcon, list) in groupedEntries(libraryIndex)) {
+                                            item(key = "header-$title") {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(top = 16.dp, bottom = 6.dp, start = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(28.dp)
+                                                            .clip(CircleShape)
+                                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = vectorIcon,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Text(
+                                                        title,
+                                                        fontWeight = FontWeight.Bold,
+                                                        style = MaterialTheme.typography.titleMedium
+                                                    )
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(
+                                                        "(${list.size})",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            items(list, key = { it.relPath }) { entry -> renderRow(entry) }
+                                        }
+                                    } else {
+                                        items(pageShown, key = { it.relPath }) { entry -> renderRow(entry) }
+                                    }
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
@@ -558,14 +650,11 @@ internal fun LibraryScreen(onBack: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
-                        onClick = {
-                            val items = selection.entries().mapNotNull { loaded?.itemOf(it) }
-                            LibraryActions.shareMany(context, items)
-                        },
+                        onClick = { shareEntries(selection.entries()) },
                         modifier = Modifier.weight(1f)
                     ) { Text("مشاركة (" + selection.count + ")") }
                     Button(
-                        onClick = { deleting = selection.entries().mapNotNull { loaded?.itemOf(it) } },
+                        onClick = { deleting = selection.entries() },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.error,
@@ -578,16 +667,30 @@ internal fun LibraryScreen(onBack: () -> Unit) {
     }
 
     if (deleting.isNotEmpty()) {
-        val items = deleting
+        val entries = deleting
+        val items = loaded?.itemsOf(entries).orEmpty()
+        val folderPaths = entries.filter { it.isFolder }.map { it.relPath }
+        val single = entries.singleOrNull()
         AlertDialog(
             onDismissRequest = { deleting = emptyList() },
-            title = { Text(if (items.size == 1) "حذف الملف؟" else "حذف الملفات المحددة؟") },
+            title = {
+                Text(
+                    when {
+                        single == null -> "حذف العناصر المحددة؟"
+                        single.isFolder -> "حذف المجلد؟"
+                        else -> "حذف الملف؟"
+                    }
+                )
+            },
             text = {
                 Text(
-                    if (items.size == 1) {
-                        "سيُحذف «" + items.first().entry.name + "» من هاتفك نهائيًا."
-                    } else {
-                        "سيُحذف " + items.size + " ملف من هاتفك نهائيًا ولا يمكن استرجاعها."
+                    when {
+                        single != null && !single.isFolder -> "سيُحذف «" + single.name + "» من هاتفك نهائيًا."
+                        single != null && items.isEmpty() -> "سيُحذف المجلد الفارغ «" + single.name + "»."
+                        single != null -> "سيُحذف المجلد «" + single.name + "» وكل ما فيه (" + items.size + " ملف) من هاتفك نهائيًا."
+                        folderPaths.isNotEmpty() ->
+                            "ستُحذف العناصر المحددة مع كل ما في المجلدات (" + items.size + " ملف) من هاتفك نهائيًا."
+                        else -> "سيُحذف " + items.size + " ملف من هاتفك نهائيًا ولا يمكن استرجاعها."
                     }
                 )
             },
@@ -603,20 +706,31 @@ internal fun LibraryScreen(onBack: () -> Unit) {
                             scope = scope,
                             askUser = { sender -> systemDelete.launch(IntentSenderRequest.Builder(sender).build()) },
                             onFinished = { done, failed ->
-                                deleteRun = null
-                                // files the user said no to count as neither: then there is nothing to report
-                                val message = when {
-                                    done == 0 && failed == 0 -> null
-                                    failed == 0 && done == 1 -> "تم حذف الملف"
-                                    failed == 0 -> "تم حذف " + done + " ملف"
-                                    done == 0 && total == 1 -> "تعذّر حذف الملف"
-                                    done == 0 -> "تعذّر حذف الملفات"
-                                    else -> "حُذف " + done + " وتعذّر حذف " + failed
+                                scope.launch {
+                                    var foldersLeft = 0
+                                    // after a "no" to the system's question nothing at all is touched
+                                    if (folderPaths.isNotEmpty() && (total == 0 || done > 0)) {
+                                        foldersLeft = withContext(Dispatchers.IO) {
+                                            LibraryRepo.removeEmptyFolders(context, folderPaths)
+                                        }
+                                    }
+                                    deleteRun = null
+                                    // files the user said no to count as neither: then there is nothing to report
+                                    val message = when {
+                                        total == 0 && foldersLeft == 0 -> "تم حذف المجلد"
+                                        total == 0 -> "تعذّر حذف المجلد"
+                                        done == 0 && failed == 0 -> null
+                                        failed == 0 && done == 1 -> "تم حذف الملف"
+                                        failed == 0 -> "تم حذف " + done + " ملف"
+                                        done == 0 && total == 1 -> "تعذّر حذف الملف"
+                                        done == 0 -> "تعذّر حذف الملفات"
+                                        else -> "حُذف " + done + " وتعذّر حذف " + failed
+                                    }
+                                    if (message != null) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                    // some files are gone: the ticking mode has done its job
+                                    if ((done > 0 || total == 0) && selecting) exitSelection()
+                                    refresh++
                                 }
-                                if (message != null) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                                // some files are gone: the ticking mode has done its job
-                                if (done > 0 && selecting) exitSelection()
-                                refresh++
                             }
                         )
                         deleteRun = newRun
@@ -641,6 +755,7 @@ private fun LibraryToolbar(
     hasFiles: Boolean,
     searchOpen: Boolean,
     allSelected: Boolean,
+    folderName: String?,
     onNavigate: () -> Unit,
     onToggleSearch: () -> Unit,
     onToggleAll: () -> Unit,
@@ -649,12 +764,13 @@ private fun LibraryToolbar(
 ) {
     var menu by remember { mutableStateOf(false) }
     val title = when {
-        !selecting -> "المكتبة"
+        !selecting -> folderName ?: "المكتبة"
         selectedCount == 0 -> "اختر ملفات"
         else -> "$selectedCount محدد"
     }
     val subtitle = when {
         selecting -> "اضغط مطولًا لتحديد نطاق"
+        folderName != null -> null   // the line under the bar counts what the folder holds
         fileCount > 0 -> "$fileCount ملف"
         else -> null
     }
@@ -767,15 +883,26 @@ private fun LibraryRow(
             onClick
         }
 
-    val details = buildString {
+    val details = if (entry.isFolder && entry.fileCount == 0) {
+        "مجلد فارغ"
+    } else buildString {
+        if (entry.isFolder) append(entry.fileCount).append(" ملف • ")
         app?.versionName?.takeIf { it.isNotBlank() }?.let { append("الإصدار ").append(it).append(" • ") }
         append(Formatter.formatFileSize(context, entry.size))
         if (entry.modified > 0) append(" • ").append(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(entry.modified)))
         if (entry.folder.isNotEmpty()) append(" • ").append(entry.folder)
     }
-    val isDoc = DocTypes.isDocument(entry.name)
-    val vectorIcon = if (isDoc) DocTypes.vectorIconFor(entry.name, false) else categoryVectorIcon(entry.category)
-    val iconColor = if (isDoc) DocTypes.colorFor(entry.name, false) else categoryColor(entry.category)
+    val isDoc = !entry.isFolder && DocTypes.isDocument(entry.name)
+    val vectorIcon = when {
+        entry.isFolder -> Icons.Default.Folder
+        isDoc -> DocTypes.vectorIconFor(entry.name, false)
+        else -> categoryVectorIcon(entry.category)
+    }
+    val iconColor = when {
+        entry.isFolder -> Color(0xFFF59E0B)
+        isDoc -> DocTypes.colorFor(entry.name, false)
+        else -> categoryColor(entry.category)
+    }
 
     Row(
         Modifier

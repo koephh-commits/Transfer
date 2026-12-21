@@ -4,6 +4,7 @@
 package com.mwmods.transfer.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -67,6 +68,43 @@ class LibraryTest {
         assertEquals(listOf("a.jpg"), index.search(LibraryTab.ALL, "trip").map { it.name })
         assertEquals(emptyList<String>(), index.search(LibraryTab.VIDEOS, "song").map { it.name })
         assertEquals(6, index.search(LibraryTab.ALL, "  ").size)
+    }
+
+    @Test
+    fun foldersAreBuiltFromTheFilesWithTheirTotals() {
+        val nested = LibraryIndex(entries + LibraryEntry("Files/Trip/day2/b.jpg", 7, 900))
+        val trip = nested.folders().single()
+        assertEquals("Trip", trip.name)
+        assertTrue(trip.isFolder)
+        assertEquals(2, trip.fileCount)
+        assertEquals(17L, trip.size)
+        assertEquals(900L, trip.modified)
+        assertEquals(listOf("day2"), nested.folders("Files/Trip").map { it.name })
+        assertEquals(listOf("a.jpg"), nested.files("Files/Trip").map { it.name })
+        assertEquals(5, nested.files().size)   // the loose ones
+        assertEquals(listOf("b.jpg", "a.jpg"), nested.expand(listOf(trip)).map { it.name })
+    }
+
+    @Test
+    fun aDirectoryIsNeverAFileAndTypeFoldersAreNotShown() {
+        val listed = LibraryIndex(
+            listOf(
+                LibraryEntry("Files/Empty", 0, 100, isFolder = true),
+                LibraryEntry("Videos", 0, 100, isFolder = true)
+            )
+        )
+        assertTrue(listed.all.isEmpty())
+        assertEquals(listOf("Files/Empty"), listed.allFolders.map { it.relPath })
+        assertEquals(0, listed.allFolders.single().fileCount)
+    }
+
+    @Test
+    fun directoryRowsAreTold() {
+        assertTrue(LibraryPaths.isDirectoryRow(hasChildren = true, dirOnDisk = false, fileOnDisk = false, mimeType = null))
+        assertTrue(LibraryPaths.isDirectoryRow(hasChildren = false, dirOnDisk = true, fileOnDisk = false, mimeType = null))
+        assertTrue(LibraryPaths.isDirectoryRow(hasChildren = false, dirOnDisk = false, fileOnDisk = false, mimeType = null))
+        assertFalse(LibraryPaths.isDirectoryRow(hasChildren = false, dirOnDisk = false, fileOnDisk = true, mimeType = null))
+        assertFalse(LibraryPaths.isDirectoryRow(hasChildren = false, dirOnDisk = false, fileOnDisk = false, mimeType = "text/plain"))
     }
 
     @Test

@@ -24,6 +24,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.mwmods.transfer.core.LibraryEntry
 import com.mwmods.transfer.core.LibraryIndex
+import com.mwmods.transfer.core.LibraryPaths
+import com.mwmods.transfer.core.ReceiveCategory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -35,10 +37,19 @@ import kotlin.concurrent.thread
 internal class LibraryItem(val entry: LibraryEntry, val uri: Uri, val file: File?)
 
 /** [needsPermission]: Android 9 and below cannot list the folder before storage access is granted. */
-internal class LibraryContent(val items: List<LibraryItem>, val needsPermission: Boolean) {
-    val index = LibraryIndex(items.map { it.entry })
+internal class LibraryContent(
+    /** The files. */
+    val items: List<LibraryItem>,
+    val needsPermission: Boolean,
+    /** The directories that exist on disk (folders that hold files are also derived from the files' paths). */
+    val directories: List<LibraryItem> = emptyList()
+) {
+    val index = LibraryIndex(items.map { it.entry } + directories.map { it.entry })
     private val byPath = items.associateBy { it.entry.relPath }
     fun itemOf(entry: LibraryEntry): LibraryItem? = byPath[entry.relPath]
+
+    /** The files behind [entries]: a folder stands for everything inside it. */
+    fun itemsOf(entries: List<LibraryEntry>): List<LibraryItem> = index.expand(entries).mapNotNull { itemOf(it) }
 }
 
 /**
@@ -53,9 +64,9 @@ internal object LibraryRepo {
         val folder = AndroidDestinationResolver.folderName(context)
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                LibraryContent(fromMediaStore(context, folder), needsPermission = false)
+                fromMediaStore(context, folder)
             } else if (hasStoragePermission(context)) {
-                LibraryContent(fromFiles(context, folder), needsPermission = false)
+                fromFiles(context, folder)
             } else {
                 LibraryContent(emptyList(), needsPermission = true)
             }
@@ -72,7 +83,8 @@ internal object LibraryRepo {
         text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun fromMediaStore(context: Context, folder: String): List<LibraryItem> {
+    @Suppress("DEPRECATION")   // DATA: only to ask the disk whether a row is a directory
+    private fun fromMediaStore(context: Context, folder: String): LibraryContent {
         val prefix = Environment.DIRECTORY_DOWNLOADS + "/" + folder + "/"
         val base = MediaStore.Downloads.EXTERNAL_CONTENT_URI
         val projection = arrayOf(
@@ -80,9 +92,12 @@ internal object LibraryRepo {
             MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.DATE_MODIFIED,
-            MediaStore.MediaColumns.RELATIVE_PATH
+            MediaStore.MediaColumns.RELATIVE_PATH,
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.DATA
         )
-        val items = ArrayList<LibraryItem>()
+        class Found(val id: Long, val rel: String, val size: Long, val modified: Long, val mime: String?, val path: String?)
+        val rows = ArrayList<Found>()
         context.contentResolver.query(
             base,
             projection,
@@ -95,25 +110,75 @@ internal object LibraryRepo {
             val sizeCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
             val dateCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
             val pathCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
+            val mimeCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+            val dataCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA)
             while (c.moveToNext()) {
                 val dir = c.getString(pathCol) ?: continue
                 if (!dir.startsWith(prefix)) continue   // LIKE is case-insensitive: keep only the exact folder
                 val name = c.getString(nameCol) ?: continue
                 if (name.startsWith(".")) continue
                 val rel = dir.removePrefix(prefix) + name
-                val entry = LibraryEntry(rel, size = c.getLong(sizeCol), modified = c.getLong(dateCol) * 1000L)
-                items.add(LibraryItem(entry, ContentUris.withAppendedId(base, c.getLong(idCol)), null))
+                rows.add(
+                    Found(c.getLong(idCol), rel, c.getLong(sizeCol), c.getLong(dateCol) * 1000L, c.getString(mimeCol), c.getString(dataCol))
+                )
             }
         }
-        return items
+
+        // the index has a row for every directory too: those are folders, never files
+        val parents = LibraryPaths.directoriesOf(rows.map { it.rel })
+        val files = ArrayList<LibraryItem>()
+        val directories = ArrayList<LibraryItem>()
+        for (row in rows) {
+            val disk = row.path?.let { File(it) }
+            val dirOnDisk = disk?.isDirectory == true
+            val uri = ContentUris.withAppendedId(base, row.id)
+            if (LibraryPaths.isDirectoryRow(row.rel in parents, dirOnDisk, disk?.isFile == true, row.mime)) {
+                // a row left behind by a directory that is gone is dropped
+                if (dirOnDisk && !LibraryPaths.isTypeDir(row.rel)) directories.add(directoryItem(row.rel, row.modified, uri, disk))
+            } else {
+                files.add(LibraryItem(LibraryEntry(row.rel, row.size, row.modified), uri, null))
+            }
+        }
+        return LibraryContent(files, needsPermission = false, directories = directories)
+    }
+
+    private fun directoryItem(rel: String, modified: Long, uri: Uri, dir: File?): LibraryItem =
+        LibraryItem(LibraryEntry(rel, 0, modified, ReceiveCategory.FILES, isFolder = true), uri, dir)
+
+    /**
+     * Removes the directories of [folders] once their files are deleted, sub-folders first. Only an empty directory can
+     * be removed this way, so a folder that still holds anything stays. Returns how many of [folders] are still there.
+     * Blocking: call it from a background thread.
+     */
+    fun removeEmptyFolders(context: Context, folders: List<String>): Int {
+        val now = load(context)
+        var left = 0
+        for (path in folders) {
+            val mine = now.directories.filter { it.entry.relPath == path || LibraryPaths.isInside(it.entry.relPath, path) }
+            val top = mine.firstOrNull { it.entry.relPath == path }?.file ?: continue
+            // delete() never removes a directory that is not empty
+            top.walkBottomUp().filter { it.isDirectory }.forEach { it.delete() }
+            for (dir in mine) {
+                if (dir.uri != Uri.EMPTY && dir.file?.exists() == false) {
+                    runCatching { context.contentResolver.delete(dir.uri, null, null) }
+                }
+            }
+            if (top.exists()) left++
+        }
+        return left
     }
 
     @Suppress("DEPRECATION")
-    private fun fromFiles(context: Context, folder: String): List<LibraryItem> {
+    private fun fromFiles(context: Context, folder: String): LibraryContent {
         val root = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), folder)
-        if (!root.isDirectory) return emptyList()
+        if (!root.isDirectory) return LibraryContent(emptyList(), needsPermission = false)
         val authority = AppShare.authority(context)
-        return root.walkTopDown()
+        val directories = root.walkTopDown()
+            .filter { it != root && it.isDirectory && !it.name.startsWith(".") }
+            .map { directoryItem(it.relativeTo(root).invariantSeparatorsPath, it.lastModified(), Uri.EMPTY, it) }
+            .filterNot { LibraryPaths.isTypeDir(it.entry.relPath) }
+            .toList()
+        val files = root.walkTopDown()
             .filter { it.isFile && !it.name.startsWith(".") }
             .map { f ->
                 val rel = f.relativeTo(root).invariantSeparatorsPath
@@ -121,6 +186,7 @@ internal object LibraryRepo {
                 LibraryItem(LibraryEntry(rel, f.length(), f.lastModified()), uri, f)
             }
             .toList()
+        return LibraryContent(files, needsPermission = false, directories = directories)
     }
 }
 

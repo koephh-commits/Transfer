@@ -158,6 +158,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // The assembling-icon intro, only when the app is opened from its icon (shared files open right away).
+        // Added after setContent so it lies over the app, in the colour of the theme chosen inside the app.
+        if (savedInstanceState == null && intent?.action == Intent.ACTION_MAIN) {
+            val dark = ThemePrefs.resolve(ThemePrefs.load(this), ThemePrefs.systemIsDark(this))
+            IntroView.show(this, if (dark) DARK_BACKGROUND else LIGHT_BACKGROUND)
+        }
     }
 
     override fun onResume() {

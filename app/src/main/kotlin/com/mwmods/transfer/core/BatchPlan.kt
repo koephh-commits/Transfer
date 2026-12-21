@@ -6,9 +6,8 @@ package com.mwmods.transfer.core
 /**
  * One line of the progress list of a batch: a single file, or (for an app and its game data) a whole group.
  *
- * A batch moves group after group and file after file, in order, and its progress is one running byte count.
- * So the progress of any line is that count minus where the line starts: nothing is needed from the transfer
- * itself, and the same arithmetic holds when a broken batch carries on (the bytes already there are counted first).
+ * Several files move at the same time, so every line carries its own progress ([done]), reported by the transfer
+ * (see TransferListener.onLinesProgress), and the lines are not reached one after the other.
  */
 data class BatchItem(
     val groupId: Int,
@@ -26,20 +25,27 @@ data class BatchItem(
     /** How many files the line stands for: 1 for a file, all of a group's files for an app / OBB / data line. */
     val fileCount: Int = 1,
     /** The user (on either phone) cancelled this line. Its bytes still pass in the batch's count, but they are not part of the work. */
-    val cancelled: Boolean = false
+    val cancelled: Boolean = false,
+    /**
+     * The user (on either phone) paused this line: its bytes stay where they are until somebody resumes it, while the
+     * other files carry on. Not part of the line's identity: a batch tried again starts unpaused.
+     */
+    val paused: Boolean = false,
+    /** How many bytes of this line are in, as the transfer last reported it; -1 = the transfer has not reached this line yet. */
+    val done: Long = -1L
 ) {
     val key: String get() = "$groupId:$fileIndex"
     val end: Long get() = start + size
 
-    /** How many bytes of this line are in when [batchDone] bytes of the batch are. */
-    fun doneOf(batchDone: Long): Long = (batchDone - start).coerceIn(0L, size)
+    /** The bytes of this line that are in (0 until it is reached). */
+    val doneBytes: Long get() = done.coerceIn(0L, size)
 
-    /** Every byte of this line is in. An empty file counts as in as soon as the batch reaches it. */
-    fun isComplete(batchDone: Long): Boolean = batchDone >= end
+    /** Every byte of this line is in. An empty file counts as in once the transfer has reached it. */
+    val isComplete: Boolean get() = done >= 0 && done >= size
 
     /** 0..1 */
-    fun fractionOf(batchDone: Long): Float =
-        if (size > 0) (doneOf(batchDone).toFloat() / size).coerceIn(0f, 1f) else if (isComplete(batchDone)) 1f else 0f
+    val fraction: Float
+        get() = if (size > 0) (doneBytes.toFloat() / size).coerceIn(0f, 1f) else if (isComplete) 1f else 0f
 }
 
 object BatchPlan {
@@ -118,14 +124,35 @@ object BatchPlan {
     }
 
     /**
-     * The work that is left to do, as the person sees it. A cancelled line still lies in the batch's byte count (the
-     * bytes pass by without travelling), but it is not part of the total, nor of what is done, nor of the files in.
+     * Marks the line that is exactly [groupId]/[fileIndex] ([fileIndex] -1 = the whole group, for an app or its data) as
+     * paused or resumed. Returns [items] itself when nothing changed (an unknown line, or one already in that state).
+     */
+    fun withPaused(items: List<BatchItem>, groupId: Int, fileIndex: Int, paused: Boolean): List<BatchItem> {
+        val at = items.indexOfFirst { it.groupId == groupId && it.fileIndex == fileIndex }
+        if (at < 0 || items[at].paused == paused) return items
+        return items.toMutableList().also { it[at] = it[at].copy(paused = paused) }
+    }
+
+    /** [items] with line [key] marked (or no longer marked) as paused. Same list when nothing changed. */
+    fun withPausedKey(items: List<BatchItem>, key: String, paused: Boolean): List<BatchItem> {
+        val at = items.indexOfFirst { it.key == key }
+        if (at < 0 || items[at].paused == paused) return items
+        return items.toMutableList().also { it[at] = it[at].copy(paused = paused) }
+    }
+
+    /** Nothing paused any more: a round that starts over (after a break) holds nothing. Same list when nothing was paused. */
+    fun withoutPaused(items: List<BatchItem>): List<BatchItem> =
+        if (items.none { it.paused }) items else items.map { if (it.paused) it.copy(paused = false) else it }
+
+    /**
+     * The work that is left to do, as the person sees it. A cancelled line is not part of the total, nor of what is done,
+     * nor of the files in.
      */
     class Live(val totalBytes: Long, val doneBytes: Long, val finished: Int, val count: Int) {
         val fraction: Float get() = if (totalBytes > 0) (doneBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
     }
 
-    fun live(items: List<BatchItem>, batchDone: Long): Live {
+    fun live(items: List<BatchItem>): Live {
         var total = 0L
         var done = 0L
         var finished = 0
@@ -134,23 +161,50 @@ object BatchPlan {
             if (item.cancelled) continue
             count++
             total += item.size
-            done += item.doneOf(batchDone)
-            if (item.isComplete(batchDone)) finished++
+            done += item.doneBytes
+            if (item.isComplete) finished++
         }
         return Live(total, done, finished, count)
     }
 
     /**
-     * How many lines at the front are complete when [done] bytes of the batch are in. The line at this index (if any)
-     * is the one moving now. Lines are in byte order, so a binary search is enough even for thousands of files.
+     * [items] with the progress [lines] the transfer reported (each line's own number of bytes that are in). Returns
+     * [items] itself when nothing changed.
      */
-    fun completedCount(items: List<BatchItem>, done: Long): Int {
-        var low = 0
-        var high = items.size
-        while (low < high) {
-            val mid = (low + high) ushr 1
-            if (items[mid].end <= done) low = mid + 1 else high = mid
+    fun withProgress(items: List<BatchItem>, lines: List<LineProgress>): List<BatchItem> {
+        if (lines.isEmpty()) return items
+        var out: MutableList<BatchItem>? = null
+        for (l in lines) {
+            val list = out ?: items
+            var at = l.line
+            if (at !in list.indices || list[at].groupId != l.groupId || list[at].fileIndex != l.fileIndex) {
+                at = list.indexOfFirst { it.groupId == l.groupId && it.fileIndex == l.fileIndex }
+                if (at < 0) continue
+            }
+            if (list[at].done == l.doneBytes) continue
+            val target = out ?: items.toMutableList().also { out = it }
+            target[at] = target[at].copy(done = l.doneBytes)
         }
-        return low
+        return out ?: items
+    }
+
+    /** Where the list should follow the transfer: the first line that is neither in nor cancelled (the last line when all are). */
+    fun firstOpen(items: List<BatchItem>): Int {
+        val at = items.indexOfFirst { !it.cancelled && !it.isComplete }
+        return if (at >= 0) at else (items.size - 1).coerceAtLeast(0)
+    }
+
+    /**
+     * Is the whole batch waiting? Every line that still has work to do is paused, so nothing moves until somebody resumes
+     * one. (While any other line is not paused it keeps moving: a paused file does not hold the rest.)
+     */
+    fun holding(items: List<BatchItem>): Boolean {
+        var open = false
+        for (item in items) {
+            if (item.cancelled || item.isComplete) continue
+            if (!item.paused) return false
+            open = true
+        }
+        return open
     }
 }

@@ -77,7 +77,8 @@ sealed interface TransferState {
     data class ChooseWhatToReceive(val offers: List<GroupOffer>, val note: String? = null) : TransferState
     /**
      * A batch is moving. [items] is the list of what it holds (empty until the receiving phone knows what it accepted,
-     * and while sending): the screen draws one progress line per item from [doneBytes], see BatchItem.
+     * and while sending): the screen draws one progress line per item, each item carrying its own bytes (several files
+     * can be moving at once), see BatchItem. [doneBytes] / [totalBytes] are the whole batch.
      */
     data class Running(
         val role: Role,
@@ -159,6 +160,9 @@ object TransferSession {
     /** While a session is alive: the user cancelled one line of the progress list (a file, or an app with its data). */
     @Volatile internal var itemCanceller: ((BatchItem) -> Unit)? = null
 
+    /** While a session is alive: the user paused (true) or resumed (false) one line of the progress list. */
+    @Volatile internal var itemPauser: ((BatchItem, Boolean) -> Unit)? = null
+
     /** Browser mode: files to offer for download, and whether browsers may upload to this phone. */
     @Volatile var pendingBrowserFiles: List<FileSource> = emptyList()
     @Volatile var pendingBrowserUploads: Boolean = false
@@ -217,6 +221,15 @@ object TransferSession {
      */
     fun cancelItem(item: BatchItem) {
         itemCanceller?.invoke(item)
+    }
+
+    /**
+     * ⏸ / ▶ on one line of the list. Pausing a file that is moving stops it at that byte (the connection stays open, the
+     * other files carry on, and its place goes to the next file) and resuming carries on from there; a paused file that has
+     * not started is passed over until it is resumed. Either phone can resume what the other paused. Returns at once.
+     */
+    fun pauseItem(item: BatchItem, paused: Boolean) {
+        itemPauser?.invoke(item, paused)
     }
 
     /** "Try again now" on the screen of a transfer that broke. */

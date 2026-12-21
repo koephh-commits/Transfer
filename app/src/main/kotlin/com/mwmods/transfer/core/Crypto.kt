@@ -269,6 +269,24 @@ internal class SecureInputStream(
     /** Something is waiting to be read (decrypted already, or still on the wire): lets a sender look for a message without blocking. */
     fun hasPending(): Boolean = plainLen > plainPos || inp.available() > 0
 
+    /**
+     * Waits for something to read, for as long as the socket's timeout allows (the caller sets it short): true = there is
+     * something, or the other side closed (the next read says so). false = nothing came in time. Unlike [hasPending] this
+     * notices a closed connection, which looks like "nothing to read" to available().
+     */
+    fun peek(): Boolean {
+        if (plainLen > plainPos) return true
+        if (!inp.markSupported()) return inp.available() > 0
+        inp.mark(1)
+        return try {
+            val b = inp.read()
+            if (b >= 0) inp.reset()
+            true
+        } catch (e: java.net.SocketTimeoutException) {
+            false
+        }
+    }
+
     /** false = clean end of stream exactly at a record boundary. */
     private fun nextRecord(): Boolean {
         val first = inp.read()
@@ -314,10 +332,28 @@ internal class SecureInputStream(
 internal class SecureStreams(
     val input: DataInputStream,
     val output: DataOutputStream,
-    private val pending: () -> Boolean = { false }
+    private val pending: () -> Boolean = { false },
+    private val peeker: () -> Boolean = { false }
 ) {
     /** True when the other side has sent something that can be read right now (never blocks). */
     fun hasIncoming(): Boolean = pending()
+
+    /**
+     * Waits for the other side to say something or to close the connection, at most [waitMs]: true = a read will not
+     * wait (it returns data). Throws EOFException when the connection was closed. Sets the socket's timeout while it waits.
+     */
+    fun awaitIncoming(sock: java.net.Socket, waitMs: Int): Boolean {
+        if (pending()) return true
+        val before = sock.soTimeout
+        sock.soTimeout = waitMs
+        try {
+            if (!peeker()) return false
+        } finally {
+            sock.soTimeout = before
+        }
+        if (!pending()) throw java.io.EOFException("The other phone closed the connection")   // woke up, yet nothing to read: it is gone
+        return true
+    }
 }
 
 internal object Handshake {
@@ -363,7 +399,7 @@ internal object Handshake {
         } catch (e: IOException) {
             throw HandshakeException("Wrong code or the sender rejected the connection")
         }
-        return SecureStreams(input, output) { secureIn.hasPending() }
+        return SecureStreams(input, output, { secureIn.hasPending() }, { secureIn.peek() })
     }
 
     /** Sender side. Any failure here is a HandshakeException: the caller drops the socket and keeps listening. */
@@ -412,6 +448,6 @@ internal object Handshake {
         } catch (e: IOException) {
             throw HandshakeException("Wrong code or tampering: ${e.message}")
         }
-        return SecureStreams(input, output) { secureIn.hasPending() }
+        return SecureStreams(input, output, { secureIn.hasPending() }, { secureIn.peek() })
     }
 }

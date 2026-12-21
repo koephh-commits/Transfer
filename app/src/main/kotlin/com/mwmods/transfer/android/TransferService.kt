@@ -29,6 +29,7 @@ import com.mwmods.transfer.core.DataAccessPolicy
 import com.mwmods.transfer.core.GroupKind
 import com.mwmods.transfer.core.GroupOffer
 import com.mwmods.transfer.core.HandshakeException
+import com.mwmods.transfer.core.LineProgress
 import com.mwmods.transfer.core.Meta
 import com.mwmods.transfer.core.Protocol
 import com.mwmods.transfer.core.SecureChannelException
@@ -198,7 +199,10 @@ class TransferService : Service() {
         val resolver = AndroidDestinationResolver(applicationContext, resumable = true)
         resolver.prepare()   // forgets only what is more than a day old: a transfer that broke can still be continued
         startNewSession()
-        val host = SessionHost(token, groups, resolver, userChooser(), sessionListener(resolver))
+        val host = SessionHost(
+            token, groups, resolver, userChooser(), sessionListener(resolver),
+            parallelFiles = { AppSettings.load(applicationContext).parallelFiles }   // read at the start of every batch
+        )
         sessionGuest = null
         sessionHost = host
         // batches that did not get through when the previous connection ended follow the first one
@@ -215,12 +219,14 @@ class TransferService : Service() {
         }
         TransferSession.retrier = { host.retry() }
         TransferSession.itemCanceller = { item -> cancelItem(item) }
+        TransferSession.itemPauser = { item, paused -> pauseItem(item, paused) }
         try {
             host.run()
         } finally {
             TransferSession.moreSender = null
             TransferSession.retrier = null
             TransferSession.itemCanceller = null
+            TransferSession.itemPauser = null
             TransferSession.postQueued(0)
             TransferSession.unsentBatches = if (userCancelled) emptyList() else host.unsentBatches()
         }
@@ -381,7 +387,8 @@ class TransferService : Service() {
 
         val guest = SessionGuest(
             link, resolver, userChooser(), sessionListener(resolver),
-            retryPolicy = AppSettings.load(applicationContext).retryPolicy()
+            retryPolicy = AppSettings.load(applicationContext).retryPolicy(),
+            parallelFiles = { AppSettings.load(applicationContext).parallelFiles }   // read at the start of every batch
         )
         sessionHost = null
         sessionGuest = guest
@@ -400,6 +407,7 @@ class TransferService : Service() {
         }
         TransferSession.retrier = { guest.retry() }
         TransferSession.itemCanceller = { item -> cancelItem(item) }
+        TransferSession.itemPauser = { item, paused -> pauseItem(item, paused) }
         TransferSession.post(TransferState.Running(Role.RECEIVE, 0, 0))
         updateNotification("جارٍ الاتصال…", -1)
         try {
@@ -408,6 +416,7 @@ class TransferService : Service() {
             TransferSession.moreSender = null
             TransferSession.retrier = null
             TransferSession.itemCanceller = null
+            TransferSession.itemPauser = null
             TransferSession.postQueued(0)
             TransferSession.unsentBatches = if (userCancelled) emptyList() else guest.unsentBatches()
         }
@@ -578,7 +587,7 @@ class TransferService : Service() {
             synchronized(listenerLock) {
                 if (peerGone) return@thread
                 val line = plan.firstOrNull { it.key == item.key && it.size == item.size && it.title == item.title } ?: return@thread   // the line the user saw, not one of a newer batch
-                if (line.cancelled || line.isComplete(lastDoneBytes)) return@thread
+                if (line.cancelled || line.isComplete) return@thread
                 plan = BatchPlan.withCancelledKey(plan, line.key, true)   // the screen shows it at once
                 repostPlan()
             }
@@ -589,6 +598,46 @@ class TransferService : Service() {
                     repostPlan()
                 }
             }
+        }
+    }
+
+    // ------------------------------------------------------------------ pausing one file
+
+    /**
+     * Tells the batch that is moving to hold (or let go of) the line [item]: a file, or with fileIndex -1 a whole app / data
+     * group. true = done, false = it cannot be paused (it just ended), null = nothing is moving right now.
+     */
+    private fun pauseInRound(item: BatchItem, paused: Boolean): Boolean? =
+        sessionHost?.pauseFile(item.groupId, item.fileIndex, paused) ?: sessionGuest?.pauseFile(item.groupId, item.fileIndex, paused)
+
+    /**
+     * The user tapped ⏸ / ▶ on a line of the list. One line is one call that never blocks (unlike cancelling an app with
+     * thousands of files), so it runs here, in the order of the taps, and the screen changes at once.
+     */
+    private fun pauseItem(item: BatchItem, paused: Boolean) {
+        synchronized(listenerLock) {
+            if (peerGone) return
+            val line = plan.firstOrNull { it.key == item.key && it.size == item.size && it.title == item.title } ?: return   // the line the user saw, not one of a newer batch
+            if (line.cancelled || line.isComplete || line.paused == paused) return
+            plan = BatchPlan.withPausedKey(plan, line.key, paused)
+            repostPlan()
+            // a resume made while the round is between two files, or an instant after it ended, has nothing to resume
+            if (pauseInRound(item, paused) != true) {
+                plan = BatchPlan.withPausedKey(plan, item.key, !paused)
+                repostPlan()
+            }
+            refreshPausedNotification()
+        }
+    }
+
+    /** The notification says so while the batch waits at a paused line. Hold [listenerLock]. */
+    private fun refreshPausedNotification() {
+        if (BatchPlan.holding(plan)) {   // every line still to move is paused: nothing moves until one is resumed
+            val live = BatchPlan.live(plan)
+            val percent = if (live.totalBytes > 0) (live.doneBytes * 100 / live.totalBytes).toInt() else -1
+            updateNotification("متوقف مؤقتاً", percent)
+        } else {
+            lastNotifyMs = 0L   // the next progress report brings the usual text back
         }
     }
 
@@ -608,6 +657,8 @@ class TransferService : Service() {
                 if (!sameBatchAgain) {
                     plan = emptyList()
                     planRole = null
+                } else {
+                    plan = BatchPlan.withoutPaused(plan)   // a round that starts over holds nothing
                 }
                 interrupted = false
                 role = newRole
@@ -630,7 +681,7 @@ class TransferService : Service() {
                 // The same batch again (after a break): the list keeps what the user cancelled, its bytes already there
                 // stay counted and it does not jump back. Anything else is a new batch with a new list.
                 val same = BatchPlan.sameLayout(items, plan)
-                val shown = if (same) plan else items
+                val shown = BatchPlan.withoutPaused(if (same) plan else items)   // every round starts with nothing paused
                 val done = if (same) lastDoneBytes else 0L
                 plan = shown
                 planRole = role
@@ -654,6 +705,29 @@ class TransferService : Service() {
             }
         }
 
+        /** A line was paused or resumed, here or on the other phone: its row shows it, and the batch waits at it. */
+        override fun onFilePaused(sending: Boolean, groupId: Int, fileIndex: Int, paused: Boolean) {
+            synchronized(listenerLock) {
+                if (peerGone) return
+                val marked = BatchPlan.withPaused(plan, groupId, fileIndex, paused)
+                if (marked === plan) return
+                plan = marked
+                repostPlan()
+                refreshPausedNotification()
+            }
+        }
+
+        /** Several files move at once: every line of the list gets its own bytes (called just before [onProgress]). */
+        override fun onLinesProgress(sending: Boolean, lines: List<LineProgress>) {
+            synchronized(listenerLock) {
+                if (peerGone) return
+                val updated = BatchPlan.withProgress(plan, lines)
+                if (updated === plan) return
+                plan = updated
+                repostPlan()
+            }
+        }
+
         override fun onProgress(sending: Boolean, doneBytes: Long, totalBytes: Long) {
             synchronized(listenerLock) {
                 if (peerGone) return
@@ -665,7 +739,7 @@ class TransferService : Service() {
                 if (now - lastNotifyMs >= 1_000) {
                     lastNotifyMs = now
                     // a cancelled file is not part of the work: the percent counts what is still going to travel
-                    val live = if (plan.isEmpty()) null else BatchPlan.live(plan, doneBytes)
+                    val live = if (plan.isEmpty()) null else BatchPlan.live(plan)
                     val percent = when {
                         live != null -> if (live.totalBytes > 0) (live.doneBytes * 100 / live.totalBytes).toInt() else 100
                         totalBytes > 0 -> (doneBytes * 100 / totalBytes).toInt()

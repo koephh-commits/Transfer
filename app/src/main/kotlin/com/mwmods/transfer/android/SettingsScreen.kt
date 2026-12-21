@@ -5,6 +5,7 @@ package com.mwmods.transfer.android
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -49,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.mwmods.transfer.core.Protocol
 
 /*
  * The settings screen (gear button on the home header). What is chosen here is saved in AppSettings (and the theme in
@@ -190,6 +192,39 @@ internal fun SettingsScreen(onBack: () -> Unit, onDiagnostics: () -> Unit) {
                     last = true
                 )
             }
+        }
+
+        // ------------------------------------------------------------ files at the same time
+        SectionTitle("عدد الملفات في وقت واحد")
+        SettingsCard {
+            Text(
+                "كم ملفاً يُرسَل ويُستلم معاً بدل أن ينتظر كل ملف الذي قبله. الرقم 1 يعني ملفاً واحداً في كل مرة " +
+                    "(الترتيب القديم).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(10.dp))
+            CountPicker(
+                value = settings.parallelFiles,
+                range = 1..Protocol.MAX_PARALLEL,
+                onPick = { update(settings.copy(parallelFiles = it)) }
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                if (settings.parallelFiles == 1) "الآن: ملف واحد في كل مرة"
+                else "الآن: حتى ${settings.parallelFiles} ملفات معاً",
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "• سرعة الشبكة نفسها لا تزيد كثيراً، لكن الملفات الصغيرة لا تنتظر خلف ملف كبير، ويتداخل عمل القراءة " +
+                    "والكتابة على التخزين، فتنتهي الدفعات الكثيرة الملفات أسرع.\n" +
+                    "• الرقم المستعمل فعلاً في الاتصال هو الأصغر بين رقم هذا الهاتف ورقم الهاتف الآخر.\n" +
+                    "• يلزم أن يكون على الهاتفين نفس إصدار التطبيق.\n" +
+                    "• يسري من الدفعة التالية، ويتحمّل الهاتف الضعيف رقماً أصغر (2 أو 3 مثلاً).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         // ------------------------------------------------------------ retry
@@ -368,6 +403,31 @@ private fun SwitchRow(
         }
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+/** A row of round numbered buttons, one of them selected (used for "how many files at once"). */
+@Composable
+private fun CountPicker(value: Int, range: IntRange, onPick: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        for (n in range) {
+            val selected = n == value
+            val label = "$n"
+            Surface(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable { onPick(n) }
+                    .semantics { contentDescription = label },
+                shape = CircleShape,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                }
+            }
+        }
     }
 }
 

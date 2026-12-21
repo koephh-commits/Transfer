@@ -83,9 +83,34 @@ interface TransferListener {
     fun onProgress(groupId: Int, fileIndex: Int, doneBytes: Long, totalBytes: Long) {}
     fun onFileDone(groupId: Int, fileIndex: Int) {}
 
+    /**
+     * Where the lines of the list stand: those that moved since the last call, each with the bytes of it that are in (see
+     * [LineProgress]). Several files move at once, so a call can carry several lines. Throttled with [onProgress]. May be
+     * called from any thread.
+     */
+    fun onLinesProgress(lines: List<LineProgress>) {}
+
     /** The user (on either phone) cancelled this file: it will not arrive, the rest carries on. May be called from any thread. */
     fun onFileCancelled(groupId: Int, fileIndex: Int) {}
+
+    /**
+     * The user (on either phone) paused or resumed this line ([fileIndex] -1 = a whole group): while it is paused the batch
+     * waits at it. May be called from any thread.
+     */
+    fun onFilePaused(groupId: Int, fileIndex: Int, paused: Boolean) {}
 }
+
+/**
+ * One line of the progress list (see BatchPlan.items) and how many of its bytes are in. [fileIndex] is -1 when the line is a
+ * whole group (an app, its OBB, its data). A line of a file with no bytes is reported with 0 once its turn has come.
+ */
+class LineProgress(
+    val groupId: Int,
+    val fileIndex: Int,
+    val doneBytes: Long,
+    /** Where the line sits in the list (the same order as BatchPlan.items); the screen uses it to find the line without searching. */
+    val line: Int = -1
+)
 
 class SendGroup(
     val id: Int,
@@ -277,31 +302,129 @@ class LegacyDestinationResolver(
     }
 }
 
-/** Throttles progress callbacks so the UI thread of a weak phone is not flooded. */
-internal class Progress(private val total: Long, private val listener: TransferListener?) {
+/**
+ * Counts what has moved, for the whole batch and for every line of the list, and throttles the callbacks so the UI thread
+ * of a weak phone is not flooded. Several files move at once, so everything here is safe to call from any thread.
+ *
+ * The lines are the same as BatchPlan.items: one per file in a group of ordinary files, one per group otherwise.
+ */
+internal class Progress(chosen: List<GroupOffer>, private val listener: TransferListener?) {
+    private class GroupLines(val base: Int, val perFile: Boolean)
+
+    private val total = chosen.sumOf { it.totalBytes }
+    private val groups = HashMap<Int, GroupLines>()
+    private val lineGroup: IntArray
+    private val lineFile: IntArray
+    private val lineDone: LongArray
+    private val dirty = ArrayList<Int>()
+    private val isDirty: BooleanArray
+
     private var done = 0L
     private var emitted = -1L
     private var lastEmitNs = System.nanoTime() - 1_000_000_000L
 
-    /** Bytes that need not travel (the receiver already has them, or the file was cancelled): the bar passes them. */
-    fun skip(bytes: Long) {
-        done += bytes
+    init {
+        var count = 0
+        for (group in chosen) count += if (group.kind == GroupKind.FILE) group.files.size else 1
+        lineGroup = IntArray(count)
+        lineFile = IntArray(count)
+        lineDone = LongArray(count) { -1L }
+        isDirty = BooleanArray(count)
+        var at = 0
+        for (group in chosen) {
+            val perFile = group.kind == GroupKind.FILE
+            groups[group.id] = GroupLines(at, perFile)
+            if (perFile) {
+                for (index in group.files.indices) {
+                    lineGroup[at] = group.id
+                    lineFile[at] = index
+                    at++
+                }
+            } else {
+                lineGroup[at] = group.id
+                lineFile[at] = -1
+                at++
+            }
+        }
     }
 
+    private fun lineOf(groupId: Int, fileIndex: Int): Int {
+        val g = groups[groupId] ?: return -1
+        val line = if (g.perFile) g.base + fileIndex else g.base
+        return if (line in lineDone.indices) line else -1
+    }
+
+    private fun bump(groupId: Int, fileIndex: Int, bytes: Long) {
+        val line = lineOf(groupId, fileIndex)
+        if (line < 0) return
+        lineDone[line] = maxOf(lineDone[line], 0L) + bytes
+        if (!isDirty[line]) {
+            isDirty[line] = true
+            dirty.add(line)
+        }
+    }
+
+    /**
+     * Bytes that need not travel (the receiver already has them, or the file was cancelled): the bars pass them. Also the
+     * way a file with no bytes (or whose turn has come) shows on the list: call it with 0.
+     */
+    @Synchronized
+    fun skip(groupId: Int, fileIndex: Int, bytes: Long) {
+        done += bytes
+        bump(groupId, fileIndex, bytes)
+    }
+
+    @Synchronized
     fun add(groupId: Int, fileIndex: Int, bytes: Int) {
         done += bytes
+        bump(groupId, fileIndex, bytes.toLong())
         val now = System.nanoTime()
         if (done == total || now - lastEmitNs >= 100_000_000L) emit(groupId, fileIndex, now)
     }
 
-    /** All files have been dealt with: reports where the bar ended, which only [skip] may have moved last. */
+    /** All files have been dealt with: reports where the bars ended, which only [skip] may have moved last. */
+    @Synchronized
     fun finish(groupId: Int, fileIndex: Int) {
-        if (done > 0 && done != emitted) emit(groupId, fileIndex, System.nanoTime())
+        if (done > 0 && done != emitted) {
+            emit(groupId, fileIndex, System.nanoTime())
+        } else if (dirty.isNotEmpty()) {
+            emitLines()
+        }
     }
 
     private fun emit(groupId: Int, fileIndex: Int, now: Long) {
         lastEmitNs = now
         emitted = done
+        emitLines()
         listener?.onProgress(groupId, fileIndex, done, total)
     }
+
+    private fun emitLines() {
+        if (dirty.isEmpty()) return
+        val lines = ArrayList<LineProgress>(dirty.size)
+        for (line in dirty) {
+            isDirty[line] = false
+            lines.add(LineProgress(lineGroup[line], lineFile[line], lineDone[line], line))
+        }
+        dirty.clear()
+        listener?.onLinesProgress(lines)
+    }
+}
+
+/**
+ * Lets several files use one sink at once: the calls on the sink itself (creating a file, finishing it, looking at what an
+ * earlier attempt left) run one at a time, as sinks were written for that. The streams it hands out are not covered: each
+ * belongs to one file and is only used by it.
+ */
+internal class LockedSink(private val inner: FileSink) : FileSink {
+    private val lock = Any()
+
+    override fun open(relPath: String): OutputStream = synchronized(lock) { inner.open(relPath) }
+    override fun discard(relPath: String) = synchronized(lock) { inner.discard(relPath) }
+    override fun commit(relPath: String): String = synchronized(lock) { inner.commit(relPath) }
+    override fun partialLength(relPath: String, size: Long): Long = synchronized(lock) { inner.partialLength(relPath, size) }
+    override fun readPartial(relPath: String): InputStream = synchronized(lock) { inner.readPartial(relPath) }
+    override fun openResume(relPath: String, length: Long): OutputStream = synchronized(lock) { inner.openResume(relPath, length) }
+    override fun suspend(relPath: String) = synchronized(lock) { inner.suspend(relPath) }
+    override fun hasComplete(location: String, size: Long): Boolean = synchronized(lock) { inner.hasComplete(location, size) }
 }

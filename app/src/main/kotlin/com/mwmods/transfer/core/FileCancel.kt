@@ -20,33 +20,47 @@ internal fun groupOfSlot(slot: Long): Int = (slot ushr 32).toInt()
 internal fun fileOfSlot(slot: Long): Int = slot.toInt()
 
 /**
- * The files of ONE batch round that were cancelled. Files are numbered in the order they move; a file that has
- * ended (done, failed, skipped) is "frozen" and cannot be cancelled any more. Thread-safe: the user cancels from
- * another thread than the one that moves the bytes.
+ * The files of ONE batch round that were cancelled. A file that has ended (done, failed, skipped) is "ended" and cannot
+ * be cancelled any more. Several files move at the same time, so there is no "everything up to here has ended": every file
+ * is remembered on its own. Thread-safe: the user cancels from another thread than the ones that move the bytes.
  */
 internal class CancelBook(chosen: List<GroupOffer>) {
     enum class Request { NEW, ALREADY, TOO_LATE, UNKNOWN }
 
     private val lock = Any()
-    private val ordinals = HashMap<Long, Int>()
+    private val fileCount = HashMap<Int, Int>()
+    private val endedInGroup = HashMap<Int, Int>()
+    private val ended = HashSet<Long>()
     private val cancelled = HashSet<Long>()
 
     /** Cancelled here, the other phone has not been told yet. */
     private val untold = ArrayList<Long>()
 
-    /** The highest file number that has ended. */
-    private var frozen = -1
-
     init {
-        var n = 0
-        for (group in chosen) for (index in group.files.indices) ordinals[slotOf(group.id, index)] = n++
+        for (group in chosen) fileCount[group.id] = group.files.size
+    }
+
+    private fun known(groupId: Int, fileIndex: Int): Boolean = fileIndex >= 0 && fileIndex < (fileCount[groupId] ?: 0)
+
+    /**
+     * Is this line still worth pausing: part of the batch, not cancelled and not ended? [fileIndex] -1 is a whole group
+     * (an app, its data): open while one of its files has not ended.
+     */
+    fun isOpen(groupId: Int, fileIndex: Int): Boolean = synchronized(lock) {
+        if (fileIndex < 0) {
+            val count = fileCount[groupId] ?: return false
+            return count > 0 && (endedInGroup[groupId] ?: 0) < count
+        }
+        if (!known(groupId, fileIndex)) return false
+        val slot = slotOf(groupId, fileIndex)
+        slot !in cancelled && slot !in ended
     }
 
     /** The user cancelled [slot] on this phone. */
     fun request(slot: Long): Request = synchronized(lock) {
-        val ordinal = ordinals[slot] ?: return Request.UNKNOWN
+        if (!known(groupOfSlot(slot), fileOfSlot(slot))) return Request.UNKNOWN
         if (slot in cancelled) return Request.ALREADY
-        if (ordinal <= frozen) return Request.TOO_LATE
+        if (slot in ended) return Request.TOO_LATE
         cancelled.add(slot)
         untold.add(slot)
         Request.NEW
@@ -54,8 +68,8 @@ internal class CancelBook(chosen: List<GroupOffer>) {
 
     /** The other phone says it cancelled [slot]. true = new here (the other phone knows already, so it is not told back). */
     fun learned(slot: Long): Boolean = synchronized(lock) {
-        val ordinal = ordinals[slot] ?: return false
-        if (slot in cancelled || ordinal <= frozen) return false
+        if (!known(groupOfSlot(slot), fileOfSlot(slot))) return false
+        if (slot in cancelled || slot in ended) return false
         cancelled.add(slot)
         true
     }
@@ -78,15 +92,16 @@ internal class CancelBook(chosen: List<GroupOffer>) {
     /** [slot] is about to be completed: from now on it cannot be cancelled. false = it was cancelled in the last moment, drop it. */
     fun freeze(slot: Long): Boolean = synchronized(lock) {
         if (slot in cancelled) return false
-        freezeLocked(slot)
+        endLocked(slot)
         true
     }
 
     /** [slot] ended some other way (skipped, dropped, failed). */
-    fun finish(slot: Long) = synchronized(lock) { freezeLocked(slot) }
+    fun finish(slot: Long) = synchronized(lock) { endLocked(slot) }
 
-    private fun freezeLocked(slot: Long) {
-        val ordinal = ordinals[slot] ?: return
-        if (ordinal > frozen) frozen = ordinal
+    private fun endLocked(slot: Long) {
+        val group = groupOfSlot(slot)
+        if (!known(group, fileOfSlot(slot))) return
+        if (ended.add(slot)) endedInGroup[group] = (endedInGroup[group] ?: 0) + 1
     }
 }

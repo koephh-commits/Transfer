@@ -5,6 +5,7 @@ package com.mwmods.transfer.android
 
 import android.content.Context
 import android.os.Environment
+import com.mwmods.transfer.core.Protocol
 import com.mwmods.transfer.core.RetryPolicy
 
 /** How hard the phone that scanned the code tries to carry on by itself after a transfer breaks. */
@@ -16,7 +17,12 @@ internal data class UserSettings(
     val autoReceive: Boolean = false,
     /** With [autoReceive]: apps and game data are received without asking too. */
     val autoReceiveApps: Boolean = false,
-    val retry: RetryLevel = RetryLevel.NORMAL
+    val retry: RetryLevel = RetryLevel.NORMAL,
+    /**
+     * How many files are sent (and written) at the same time, 1..[Protocol.MAX_PARALLEL]. 1 = one file after the other.
+     * The number actually used in a connection is the smaller of the two phones' settings.
+     */
+    val parallelFiles: Int = DEFAULT_PARALLEL_FILES
 ) {
     fun retryPolicy(): RetryPolicy = when (retry) {
         RetryLevel.OFF -> RetryPolicy.off()
@@ -25,19 +31,24 @@ internal data class UserSettings(
     }
 }
 
+/** Files moved at the same time when the user has not chosen a number. */
+internal const val DEFAULT_PARALLEL_FILES = 2
+
 /** Survives closing the app. Read again at every use, so a change made during a connection counts at once. */
 internal object AppSettings {
     private const val FILE = "settings"
     private const val AUTO_RECEIVE = "auto_receive"
     private const val AUTO_RECEIVE_APPS = "auto_receive_apps"
     private const val RETRY = "retry_level"
+    private const val PARALLEL_FILES = "parallel_files"
 
     fun load(context: Context): UserSettings {
         val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         return UserSettings(
             autoReceive = prefs.getBoolean(AUTO_RECEIVE, false),
             autoReceiveApps = prefs.getBoolean(AUTO_RECEIVE_APPS, false),
-            retry = runCatching { RetryLevel.valueOf(prefs.getString(RETRY, null) ?: "") }.getOrDefault(RetryLevel.NORMAL)
+            retry = runCatching { RetryLevel.valueOf(prefs.getString(RETRY, null) ?: "") }.getOrDefault(RetryLevel.NORMAL),
+            parallelFiles = prefs.getInt(PARALLEL_FILES, DEFAULT_PARALLEL_FILES).coerceIn(1, Protocol.MAX_PARALLEL)
         )
     }
 
@@ -46,6 +57,7 @@ internal object AppSettings {
             .putBoolean(AUTO_RECEIVE, settings.autoReceive)
             .putBoolean(AUTO_RECEIVE_APPS, settings.autoReceiveApps)
             .putString(RETRY, settings.retry.name)
+            .putInt(PARALLEL_FILES, settings.parallelFiles.coerceIn(1, Protocol.MAX_PARALLEL))
             .apply()
     }
 }

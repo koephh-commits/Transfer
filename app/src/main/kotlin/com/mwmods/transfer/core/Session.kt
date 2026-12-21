@@ -65,8 +65,14 @@ interface SessionListener {
     /** The user of either phone cancelled one file of the current batch; the rest carries on. May also be called right after [onRoundPlan]. */
     fun onFileCancelled(sending: Boolean, groupId: Int, fileIndex: Int) {}
 
+    /** The user of either phone paused or resumed one line of the current batch ([fileIndex] -1 = a whole group): the batch waits at it while it is paused. */
+    fun onFilePaused(sending: Boolean, groupId: Int, fileIndex: Int, paused: Boolean) {}
+
     /** Throttled progress of the current batch. */
     fun onProgress(sending: Boolean, doneBytes: Long, totalBytes: Long) {}
+
+    /** Where the lines of the list stand (those that moved since the last call); several files move at once. Throttled with [onProgress]. */
+    fun onLinesProgress(sending: Boolean, lines: List<LineProgress>) {}
 
     /** [offers] is what the other phone offered (only meaningful when receiving). */
     fun onRoundFinished(sending: Boolean, result: TransferResult, offers: List<GroupOffer>) {}
@@ -115,8 +121,12 @@ private fun roundListener(listener: SessionListener, sending: Boolean): Transfer
 
         override fun onFileCancelled(groupId: Int, fileIndex: Int) = listener.onFileCancelled(sending, groupId, fileIndex)
 
+        override fun onFilePaused(groupId: Int, fileIndex: Int, paused: Boolean) = listener.onFilePaused(sending, groupId, fileIndex, paused)
+
         override fun onProgress(groupId: Int, fileIndex: Int, doneBytes: Long, totalBytes: Long) =
             listener.onProgress(sending, doneBytes, totalBytes)
+
+        override fun onLinesProgress(lines: List<LineProgress>) = listener.onLinesProgress(sending, lines)
     }
 
 /**
@@ -169,7 +179,9 @@ class SessionHost(
     private val onOffer: (List<GroupOffer>) -> Collection<Int>,
     private val listener: SessionListener,
     /** How long a vanished guest is waited for before the session is given up. */
-    private val graceMs: Long = DEFAULT_GRACE_MS
+    private val graceMs: Long = DEFAULT_GRACE_MS,
+    /** How many files this phone moves at once, asked at the start of every batch (the other phone's number can lower it). */
+    private val parallelFiles: () -> Int = { 1 }
 ) {
     private class ControlLink(private val out: DataOutputStream) {
         /** False when the guest can no longer be reached. */
@@ -403,13 +415,20 @@ class SessionHost(
     }
 
     /** The batch that is moving right now (one at a time), whichever way it goes. */
-    @Volatile private var activeRound: FileCanceller? = null
+    @Volatile private var activeRound: RoundControl? = null
 
     /**
      * Cancels one file of the batch that is moving right now; the rest carries on. From any thread, never blocks.
      * true = cancelled, false = that file already ended (or is not in the batch), null = no batch is moving at this moment.
      */
     fun cancelFile(groupId: Int, fileIndex: Int): Boolean? = activeRound?.cancelFile(groupId, fileIndex)
+
+    /**
+     * Pauses or resumes one line of the batch that is moving right now (a file, or with [fileIndex] -1 a whole group); while
+     * it is paused the batch waits at it. From any thread, never blocks. true = done, false = it cannot be paused (it ended
+     * or is not in the batch), null = no batch is moving at this moment.
+     */
+    fun pauseFile(groupId: Int, fileIndex: Int, paused: Boolean): Boolean? = activeRound?.pauseFile(groupId, fileIndex, paused)
 
     /** The guest asked for the next queued batch. */
     private fun servePull(sock: Socket, channel: SecureStreams) {
@@ -420,7 +439,7 @@ class SessionHost(
             channel.output.writeByte(if (batch == null) 0 else 1)
             channel.output.flush()
             if (batch == null) return
-            val sender = FileTransferSender(token, batch, roundListener(listener, true))
+            val sender = FileTransferSender(token, batch, roundListener(listener, true), parallelFiles = parallelFiles())
             activeRound = sender
             val result = sender.transmit(sock, channel)
             listener.onRoundFinished(true, result, emptyList())
@@ -447,7 +466,8 @@ class SessionHost(
                 link = SessionLink("", 0, token),
                 resolver = resolver,
                 chooser = round.chooser,
-                listener = roundListener(listener, false)
+                listener = roundListener(listener, false),
+                parallelFiles = parallelFiles()
             )
             activeRound = receiver
             try {
@@ -481,7 +501,9 @@ class SessionGuest(
     private val listener: SessionListener,
     private val retryPolicy: RetryPolicy = RetryPolicy(),
     /** How long a vanished host is dialled again before the session is given up. */
-    private val graceMs: Long = DEFAULT_GRACE_MS
+    private val graceMs: Long = DEFAULT_GRACE_MS,
+    /** How many files this phone moves at once, asked at the start of every batch (the other phone's number can lower it). */
+    private val parallelFiles: () -> Int = { 1 }
 ) {
     private class Connection(val sock: Socket, val channel: SecureStreams)
 
@@ -686,7 +708,7 @@ class SessionGuest(
     }
 
     /** The batch that is moving right now (one at a time), whichever way it goes. */
-    @Volatile private var activeRound: FileCanceller? = null
+    @Volatile private var activeRound: RoundControl? = null
 
     /**
      * Cancels one file of the batch that is moving right now; the rest carries on. From any thread, never blocks.
@@ -694,10 +716,17 @@ class SessionGuest(
      */
     fun cancelFile(groupId: Int, fileIndex: Int): Boolean? = activeRound?.cancelFile(groupId, fileIndex)
 
+    /**
+     * Pauses or resumes one line of the batch that is moving right now (a file, or with [fileIndex] -1 a whole group); while
+     * it is paused the batch waits at it. From any thread, never blocks. true = done, false = it cannot be paused (it ended
+     * or is not in the batch), null = no batch is moving at this moment.
+     */
+    fun pauseFile(groupId: Int, fileIndex: Int, paused: Boolean): Boolean? = activeRound?.pauseFile(groupId, fileIndex, paused)
+
     private fun push(groups: List<SendGroup>) {
         val round = dial(Protocol.MODE_PUSH)
         try {
-            val sender = FileTransferSender(link.token, groups, roundListener(listener, true))
+            val sender = FileTransferSender(link.token, groups, roundListener(listener, true), parallelFiles = parallelFiles())
             activeRound = sender
             val result = try {
                 sender.transmit(round.sock, round.channel)
@@ -726,7 +755,8 @@ class SessionGuest(
                 link = link,
                 resolver = resolver,
                 chooser = memory.chooser,
-                listener = roundListener(listener, false)
+                listener = roundListener(listener, false),
+                parallelFiles = parallelFiles()
             )
             activeRound = receiver
             try {

@@ -20,8 +20,17 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
+
+/** What one browser has received of one file: the page shows it as that file's progress (browsers download through their own manager). */
+class DownloadStat {
+    /** Bytes sent over every request for the file (a resumed or parallel download adds up; a restart can exceed the size). */
+    val sent = AtomicLong()
+    /** Requests for the file that are open right now. */
+    val active = AtomicInteger()
+}
 
 /** One browser that opened the page. The phone's owner must approve it before it can do anything. */
 class BrowserClient(val id: String, val ip: String, val userAgent: String) {
@@ -30,6 +39,8 @@ class BrowserClient(val id: String, val ip: String, val userAgent: String) {
     @Volatile var state: State = State.PENDING
     val downloaded = AtomicLong()
     val uploaded = AtomicLong()
+    /** File index -> progress of that file for this browser. */
+    val downloads = ConcurrentHashMap<Int, DownloadStat>()
 }
 
 sealed interface BrowserEvent {
@@ -45,7 +56,8 @@ sealed interface BrowserEvent {
  *
  *   GET  /<token>/                 the page (BrowserPage)
  *   POST /<token>/api/join         asks to join -> {"sid":...}; the owner sees an approval prompt
- *   GET  /<token>/api/status?sid=  {"state":"pending|approved|denied", "download":bool, "count":n, "upload":bool}
+ *   GET  /<token>/api/status?sid=  {"state":"pending|approved|denied", "download":bool, "count":n, "upload":bool,
+ *                                   "dl":[[index, bytesSent, size, 0 stopped | 1 running | 2 complete], ...]}
  *   GET  /<token>/api/files?sid=   the files on offer
  *   GET  /<token>/dl/<index>?sid=  one file (Range supported, so downloads can resume)
  *   PUT  /<token>/up?sid=&name=    a file from the browser (raw body with Content-Length)
@@ -321,11 +333,26 @@ class BrowserServer(
             BrowserClient.State.APPROVED -> "approved"
             BrowserClient.State.DENIED -> "denied"
         }
-        respondJson(
-            out, 200, "OK",
-            "{\"state\":\"" + state + "\",\"download\":" + files.isNotEmpty() + ",\"count\":" + files.size +
-                ",\"upload\":" + (uploadSink != null) + "}"
-        )
+        val sb = StringBuilder()
+        sb.append("{\"state\":\"").append(state).append("\",\"download\":").append(files.isNotEmpty())
+            .append(",\"count\":").append(files.size)
+            .append(",\"upload\":").append(uploadSink != null)
+            .append(",\"dl\":[")
+        var first = true
+        for ((index, stat) in client.downloads) {
+            val file = files.getOrNull(index) ?: continue
+            val sent = minOf(stat.sent.get(), file.size)
+            val phase = when {
+                stat.active.get() > 0 -> 1
+                sent >= file.size -> 2
+                else -> 0
+            }
+            if (!first) sb.append(',')
+            first = false
+            sb.append('[').append(index).append(',').append(sent).append(',').append(file.size).append(',').append(phase).append(']')
+        }
+        sb.append("]}")
+        respondJson(out, 200, "OK", sb.toString())
     }
 
     private fun listFiles(req: Request, out: OutputStream) {
@@ -350,8 +377,9 @@ class BrowserServer(
             return
         }
         val client = approvedClient(req, out) ?: return
-        val file = indexText.toIntOrNull()?.let { files.getOrNull(it) }
-        if (file == null) {
+        val index = indexText.toIntOrNull()
+        val file = index?.let { files.getOrNull(it) }
+        if (file == null || index == null) {
             respondText(out, 404, "Not Found", "Not found")
             return
         }
@@ -383,34 +411,41 @@ class BrowserServer(
 
         val length = end - start + 1
         val name = displayName(file)
+        val stat = client.downloads.getOrPut(index) { DownloadStat() }
         val headers = LinkedHashMap<String, String>()
         headers["Content-Type"] = "application/octet-stream"
         headers["Content-Length"] = length.toString()
         headers["Accept-Ranges"] = "bytes"
         headers["Content-Disposition"] = contentDisposition(name)
         if (partial) headers["Content-Range"] = "bytes $start-$end/$size"
-        writeHead(out, if (partial) 206 else 200, if (partial) "Partial Content" else "OK", headers)
+        stat.active.incrementAndGet()
+        try {
+            writeHead(out, if (partial) 206 else 200, if (partial) "Partial Content" else "OK", headers)
 
-        file.openAt(start).use { stream ->
-            val buffer = ByteArray(Protocol.BUFFER_SIZE)
-            var remaining = length
-            var done = 0L
-            var lastEvent = 0L
-            while (remaining > 0) {
-                val n = stream.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
-                if (n < 0) throw IOException("File is shorter than announced: $name")
-                out.write(buffer, 0, n)
-                remaining -= n
-                done += n
-                client.downloaded.addAndGet(n.toLong())
-                val now = System.nanoTime()
-                if (now - lastEvent >= EVENT_INTERVAL_NS) {
-                    lastEvent = now
-                    listener.onEvent(client, BrowserEvent.Downloading(name, done, length))
+            file.openAt(start).use { stream ->
+                val buffer = ByteArray(Protocol.BUFFER_SIZE)
+                var remaining = length
+                var done = 0L
+                var lastEvent = 0L
+                while (remaining > 0) {
+                    val n = stream.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                    if (n < 0) throw IOException("File is shorter than announced: $name")
+                    out.write(buffer, 0, n)
+                    remaining -= n
+                    done += n
+                    client.downloaded.addAndGet(n.toLong())
+                    stat.sent.addAndGet(n.toLong())
+                    val now = System.nanoTime()
+                    if (now - lastEvent >= EVENT_INTERVAL_NS) {
+                        lastEvent = now
+                        listener.onEvent(client, BrowserEvent.Downloading(name, done, length))
+                    }
                 }
             }
+            out.flush()
+        } finally {
+            stat.active.decrementAndGet()
         }
-        out.flush()
         listener.onEvent(client, BrowserEvent.Downloaded(name))
     }
 

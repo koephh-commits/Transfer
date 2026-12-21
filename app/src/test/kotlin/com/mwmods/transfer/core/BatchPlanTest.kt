@@ -18,9 +18,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
 /**
- * The receiving screen shows one progress line per file under the main bar. The lines are worked out from the plan
- * (what was accepted) and the batch's running byte count alone, so these tests check that arithmetic against real
- * transfers, including one that broke and carried on.
+ * The progress screen shows one line per file under the main bar. The lines come from the plan (what was accepted), and
+ * each line's own number of bytes that are in is reported by the transfer (several files move at once), so these tests
+ * check that bookkeeping against real transfers, including one that broke and carried on.
  */
 class BatchPlanTest {
     @get:Rule
@@ -58,28 +58,45 @@ class BatchPlanTest {
         assertEquals("AAAA", items[3].icon)
         assertEquals(5, items.map { it.key }.toSet().size)   // keys are unique (the list needs that)
 
-        // 130 bytes in: photo done, the empty file passed, clip.mp4 is 30 of 50 in
-        assertEquals(100L, items[0].doneOf(130))
-        assertTrue(items[1].isComplete(130))
-        assertEquals(30L, items[2].doneOf(130))
-        assertEquals(0.6f, items[2].fractionOf(130), 0.0001f)
-        assertFalse(items[2].isComplete(130))
-        assertEquals(0L, items[3].doneOf(130))
-        assertEquals(2, BatchPlan.completedCount(items, 130))   // photo and the empty file; clip.mp4 is the one moving
+        // nothing reached yet: no line is in, not even the empty one
+        assertTrue(items.none { it.isComplete })
+        assertEquals(0f, items[1].fraction, 0f)
 
-        // an empty file counts as in once the batch reaches it, and is never "in" before that
-        assertEquals(0, BatchPlan.completedCount(items, 99))
-        assertEquals(2, BatchPlan.completedCount(items, 100))
-        assertEquals(5, BatchPlan.completedCount(items, 600))
-        assertEquals(1f, items[1].fractionOf(100), 0.0f)
-        assertEquals(0f, items[1].fractionOf(99), 0.0f)
+        // photo done, the empty file reached, clip.mp4 is 30 of 50 in; the game has not been reached
+        val moved = BatchPlan.withProgress(items, listOf(LineProgress(1, 0, 100, 0), LineProgress(1, 1, 0, 1), LineProgress(1, 2, 30, 2)))
+        assertEquals(100L, moved[0].doneBytes)
+        assertTrue(moved[0].isComplete)
+        assertTrue(moved[1].isComplete)
+        assertEquals(1f, moved[1].fraction, 0f)
+        assertEquals(30L, moved[2].doneBytes)
+        assertEquals(0.6f, moved[2].fraction, 0.0001f)
+        assertFalse(moved[2].isComplete)
+        assertEquals(0L, moved[3].doneBytes)
+        assertFalse(moved[3].isComplete)
+        assertEquals(2, BatchPlan.firstOpen(moved))   // clip.mp4 is the first line that still has work
+
+        // the same news again changes nothing (the same list comes back); a wrong position is found by the line's key
+        assertTrue(BatchPlan.withProgress(moved, listOf(LineProgress(1, 2, 30, 2))) === moved)
+        assertTrue(BatchPlan.withProgress(moved, emptyList()) === moved)
+        assertEquals(50L, BatchPlan.withProgress(items, listOf(LineProgress(2, -1, 50, -1)))[3].doneBytes)
+        assertTrue(BatchPlan.withProgress(items, listOf(LineProgress(9, 9, 1, 9))) === items)
+
+        // files that move at the same time are not reached one after the other: the last file can be ahead of the first
+        val together = BatchPlan.withProgress(items, listOf(LineProgress(1, 2, 20, 2), LineProgress(1, 0, 60, 0), LineProgress(2, -1, 10, 3)))
+        assertEquals(listOf(60L, 0L, 20L, 10L, 0L), together.map { it.doneBytes })
+        assertEquals(0, BatchPlan.firstOpen(together))
+        val all = BatchPlan.withProgress(items, items.mapIndexed { i, it -> LineProgress(it.groupId, it.fileIndex, it.size, i) })
+        assertTrue(all.all { it.isComplete })
+        assertEquals(all.size - 1, BatchPlan.firstOpen(all))   // everything is in: the list stays at the end
     }
 
     @Test
     fun an_empty_plan_is_harmless() {
         assertTrue(BatchPlan.items(emptyList()).isEmpty())
         assertEquals(0L, BatchPlan.totalBytes(emptyList()))
-        assertEquals(0, BatchPlan.completedCount(emptyList(), 10))
+        assertEquals(0, BatchPlan.firstOpen(emptyList()))
+        assertFalse(BatchPlan.holding(emptyList()))
+        assertEquals(0, BatchPlan.live(emptyList()).count)
     }
 
     // ------------------------------------------------------------------ against real transfers
@@ -89,6 +106,7 @@ class BatchPlanTest {
         @Volatile var plans = 0
         /** groupId, fileIndex, done, total */
         val progress = CopyOnWriteArrayList<LongArray>()
+        val lines = CopyOnWriteArrayList<LineProgress>()
 
         override fun onPlan(groups: List<GroupOffer>) {
             plan = groups
@@ -98,38 +116,40 @@ class BatchPlanTest {
         override fun onProgress(groupId: Int, fileIndex: Int, doneBytes: Long, totalBytes: Long) {
             progress.add(longArrayOf(groupId.toLong(), fileIndex.toLong(), doneBytes, totalBytes))
         }
+
+        override fun onLinesProgress(lines: List<LineProgress>) {
+            this.lines.addAll(lines)
+        }
     }
 
     /** Every progress call the receiver made must agree with the lines worked out from the plan. */
     private fun assertLinesFollowTheTransfer(rec: Recorder) {
         assertNotNull(rec.plan)
         val items = BatchPlan.items(rec.plan!!)
+        val total = BatchPlan.totalBytes(items)
         assertTrue(rec.progress.isNotEmpty())
         var lastDone = -1L
-        var lastCompleted = 0
         for (p in rec.progress) {
-            val group = p[0].toInt()
-            val file = p[1].toInt()
-            val done = p[2]
-            assertEquals("the batch total", BatchPlan.totalBytes(items), p[3])
-            val item = items.first { it.groupId == group && (it.fileIndex == file || it.fileIndex == -1) }
-            val index = items.indexOf(item)
-
-            assertTrue("done $done must sit inside its line ${item.start}..${item.end}", done >= item.start && done <= item.end)
-            assertTrue("progress never goes back", done >= lastDone)
-            lastDone = done
-            // everything before the line moving now is in, and nothing after it is (but empty files)
-            assertTrue(items.take(index).all { it.isComplete(done) })
-            assertTrue(items.drop(index + 1).filter { it.size > 0 }.none { it.isComplete(done) })
-            val completed = BatchPlan.completedCount(items, done)
-            assertTrue("completed count never goes back", completed >= lastCompleted)
-            lastCompleted = completed
-            assertTrue(completed >= index)
+            assertEquals("the batch total", total, p[3])
+            assertTrue("progress never goes back", p[2] >= lastDone)
+            lastDone = p[2]
         }
-        val total = BatchPlan.totalBytes(items)
         assertEquals(total, lastDone)
-        assertTrue(items.all { it.isComplete(total) })
-        assertEquals(items.size, BatchPlan.completedCount(items, total))
+
+        // the lines, replayed the way the screen takes them in
+        var shown = items
+        val lastOfLine = HashMap<String, Long>()
+        for (line in rec.lines) {
+            val item = items[line.line]
+            assertEquals("the line is where the plan says", item.key, "${line.groupId}:${line.fileIndex}")
+            assertTrue("done ${line.doneBytes} must sit inside its line of ${item.size}", line.doneBytes in 0..item.size)
+            assertTrue("a line never goes back", line.doneBytes >= (lastOfLine[item.key] ?: 0L))
+            lastOfLine[item.key] = line.doneBytes
+            shown = BatchPlan.withProgress(shown, listOf(line))
+        }
+        assertTrue("every line ends complete", shown.all { it.isComplete })
+        assertEquals(total, BatchPlan.live(shown).doneBytes)
+        assertEquals(items.size, BatchPlan.live(shown).finished)
     }
 
     private fun randomFile(dir: File, rel: String, size: Int): File {
@@ -286,24 +306,28 @@ class BatchPlanTest {
         assertEquals(listOf(1, 1, 1, 2), items.map { it.fileCount })
         assertEquals(2, items[3].fileCount)
 
+        // a.bin is in, b.bin is half in, the others have not been reached
+        val half = items.mapIndexed { i, it -> it.copy(done = longArrayOf(100, 150, -1, -1)[i]) }
+
         // nothing cancelled: the live numbers are the plain ones
-        val plain = BatchPlan.live(items, 250)
+        val plain = BatchPlan.live(half)
         assertEquals(750L, plain.totalBytes)
         assertEquals(250L, plain.doneBytes)
         assertEquals(1, plain.finished)
         assertEquals(4, plain.count)
 
         // b.bin (the file moving now, 150 of 300 in) is cancelled: it is not part of the work any more
-        val cancelled = BatchPlan.withCancelled(items, 1, 1)
+        val cancelled = BatchPlan.withCancelled(half, 1, 1)
         assertTrue(cancelled[1].cancelled)
         assertFalse(cancelled[0].cancelled)
-        val moving = BatchPlan.live(cancelled, 250)
+        val moving = BatchPlan.live(cancelled)
         assertEquals(450L, moving.totalBytes)
         assertEquals(100L, moving.doneBytes)   // only a.bin
         assertEquals(1, moving.finished)
         assertEquals(3, moving.count)
-        // the batch's byte count reaches its end all the same, so every line that is left ends complete
-        val end = BatchPlan.live(cancelled, 750)
+        // the bytes of a cancelled file pass all the same, so every line that is left ends complete
+        val finished = cancelled.map { it.copy(done = it.size) }
+        val end = BatchPlan.live(finished)
         assertEquals(450L, end.totalBytes)
         assertEquals(450L, end.doneBytes)
         assertEquals(3, end.finished)
@@ -313,18 +337,74 @@ class BatchPlanTest {
         val game = BatchPlan.withCancelled(items, 2, 1)
         assertTrue(game[3].cancelled)
         assertEquals(3, game.count { !it.cancelled })
+        // the list follows the first line that still has work, not a cancelled one
+        assertEquals(1, BatchPlan.firstOpen(BatchPlan.withProgress(items, listOf(LineProgress(1, 0, 100, 0)))))
+        assertEquals(2, BatchPlan.firstOpen(BatchPlan.withProgress(cancelled, listOf(LineProgress(1, 0, 100, 0)))))
         // asking again, or about a file that is not there, changes nothing (the same list comes back)
         assertTrue(BatchPlan.withCancelled(cancelled, 1, 1) === cancelled)
         assertTrue(BatchPlan.withCancelled(items, 7, 0) === items)
 
         // marking and un-marking by key; the layout is the same whatever was cancelled
         val back = BatchPlan.withCancelledKey(cancelled, items[1].key, false)
-        assertEquals(items, back)
+        assertEquals(half, back)
         assertTrue(BatchPlan.sameLayout(items, cancelled))
         assertFalse(BatchPlan.sameLayout(items, items.dropLast(1)))
         // everything cancelled: nothing is left to do, and the fraction is a plain 0 (no division by zero)
-        val none = BatchPlan.live(items.map { it.copy(cancelled = true) }, 400)
+        val none = BatchPlan.live(items.map { it.copy(cancelled = true, done = 100) })
         assertEquals(0L, none.totalBytes)
         assertEquals(0f, none.fraction, 0f)
+    }
+    @Test
+    fun a_line_can_be_paused_and_resumed() {
+        val plan = listOf(
+            offer(1, GroupKind.FILE, "Files", emptyMap(), "a.bin" to 100L, "b.bin" to 300L),
+            offer(2, GroupKind.OBB, "Game", mapOf(Meta.PACKAGE to "com.example.game"), "x.obb" to 200L, "y.obb" to 150L)
+        )
+        val items = BatchPlan.items(plan)
+        assertEquals(listOf(1, 1, 2), listOf(items[0].fileCount, items[1].fileCount, items[2].fileCount))
+        assertTrue(items.none { it.paused })
+
+        // a file is its own line, a game is one line addressed with file index -1
+        val b = BatchPlan.withPaused(items, 1, 1, true)
+        assertTrue(b[1].paused)
+        assertFalse(b[0].paused)
+        assertFalse(b[2].paused)
+        val game = BatchPlan.withPaused(items, 2, -1, true)
+        assertTrue(game[2].paused)
+        // one of the game's own files is not a line of its own: nothing to mark
+        assertTrue(BatchPlan.withPaused(items, 2, 1, true) === items)
+
+        // the same state again, or a line that is not in the batch, changes nothing (the same list comes back)
+        assertTrue(BatchPlan.withPaused(b, 1, 1, true) === b)
+        assertTrue(BatchPlan.withPaused(items, 1, 1, false) === items)
+        assertTrue(BatchPlan.withPaused(items, 7, 0, true) === items)
+
+        // by key, and back again
+        val byKey = BatchPlan.withPausedKey(items, items[1].key, true)
+        assertEquals(b, byKey)
+        assertEquals(items, BatchPlan.withPausedKey(byKey, items[1].key, false))
+
+        // a pause is not part of what the line IS: the layout is the same, and what is done stays counted
+        assertTrue(BatchPlan.sameLayout(items, b))
+        val partway = BatchPlan.withProgress(items, listOf(LineProgress(1, 0, 100, 0), LineProgress(1, 1, 150, 1)))
+        val partwayPaused = BatchPlan.withPaused(partway, 1, 1, true)
+        assertEquals(BatchPlan.live(partway).doneBytes, BatchPlan.live(partwayPaused).doneBytes)
+        assertEquals(BatchPlan.live(partway).totalBytes, BatchPlan.live(partwayPaused).totalBytes)
+
+        // the batch only waits when nothing is left that can move: a paused file does not hold the others
+        assertFalse(BatchPlan.holding(partwayPaused))   // the game lines are not paused
+        val everyOpenPaused = BatchPlan.withPaused(BatchPlan.withPaused(partwayPaused, 2, -1, true), 1, 0, true)
+        assertFalse("a.bin is in, a pause on it holds nothing", BatchPlan.holding(partwayPaused))
+        val onlyOpenLines = BatchPlan.withPaused(BatchPlan.withPaused(everyOpenPaused, 2, -1, true), 1, 1, true)
+        assertTrue(BatchPlan.holding(onlyOpenLines))
+        assertFalse(BatchPlan.holding(BatchPlan.withPaused(onlyOpenLines, 2, -1, false)))
+        // a cancelled line is no work either
+        assertTrue(BatchPlan.holding(BatchPlan.withCancelledKey(BatchPlan.withPaused(onlyOpenLines, 2, -1, false), items[2].key, true)))
+
+        // a round that starts over holds nothing
+        val two = BatchPlan.withPaused(b, 2, -1, true)
+        assertTrue(BatchPlan.withoutPaused(two).none { it.paused })
+        assertTrue(BatchPlan.withoutPaused(items) === items)
+        assertEquals(items, BatchPlan.withoutPaused(two))
     }
 }

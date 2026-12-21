@@ -31,7 +31,13 @@ no account and no file-size limit. One phone shows a QR code, the other scans it
   it with its own progress line and a tick when it is in.
 - **Cancel one file**: a cross beside every item that is not finished asks "Are you sure you want to cancel this file?";
   on *yes* only that item stops, on both phones, and the rest of the batch carries on. Either phone can cancel. This needs
-  the same app version on both phones (wire protocol 5).
+  the same app version on both phones (wire protocol 7).
+- **Pause one file**: next to the cross, a ⏸ button holds that file and ▶ carries on from the same byte (the connection stays
+  open). The other files carry on meanwhile and the paused file gives its place to the next one; pausing a file that has not
+  started makes the batch pass it over until it is resumed. Either phone can pause, and either can resume.
+- **Several files at once**: Settings, *Files at the same time* (1 to 6, default 2). With 1 the files go one after the other;
+  with more, that many files travel together, so small files do not wait behind a big one and reading, writing and checking
+  overlap. The number used is the smaller of the two phones' settings. The speed of the Wi-Fi link itself does not change.
 - **Carries on when the connection breaks**: what already arrived is kept and the transfer continues from where it
   stopped, not from the start. The app retries by itself (Settings: off, normal or intensive), or you tap *Try again*.
 - **Receive by itself** (Settings, off by default): files from the phone you connected to are saved without asking each
@@ -39,7 +45,10 @@ no account and no file-size limit. One phone shows a QR code, the other scans it
 - **Library** of everything you received, sorted by type, with search, selecting several files to share or delete them
   together, and *Install* for received apps.
 - **Share through a web browser**: for an iPhone, a computer or any phone without the app. The other device opens a page and
-  downloads your files, or uploads files to your phone. You approve every device before it can do anything.
+  downloads your files, or uploads files to your phone. You approve every device before it can do anything. The page
+  looks like the app's own screens: a list of what you can receive (everything ticked, untick what you do not want),
+  and one main bar on top (whole size, speed, time left) with every file under it with its own bar, a tick when it is in
+  and a cross to cancel a file you are sending.
 - **Share the app itself**: send the installed app to someone who does not have it, through a web page or Bluetooth.
 - **Share from other apps**: Transfer appears in the system's Share menu of the file manager, the gallery and so on.
 - Light, dark or system theme, and notes about crashes and "why did the app close" in Settings > Diagnostics.
@@ -188,7 +197,10 @@ code is 128 random bits. The phone that scans is the *guest* and always dials; t
    CRC32 of those bytes).
 4. **Bytes**: for each file the sender checks that CRC against the same bytes of its own file; if it matches it sends only
    the rest, otherwise the file goes again from the start. A CRC32 of the whole file ends each file, and files that
-   failed it are reported back and sent again.
+   failed it are reported back and sent again. The accept message also carries how many files the receiver allows at once;
+   the sender uses the smaller of that and its own setting (1 to 6). The bytes travel as tagged frames (begin, data, end,
+   abort, plus heartbeat and cancel / pause notices), so frames of several files can be interleaved on the one encrypted
+   connection; with one lane the order is the same as before.
 
 Wrong code, wrong protocol or a stray connection are dropped; the sender keeps waiting. A different protocol version is
 reported as "update the app on both devices".

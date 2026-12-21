@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Icon
@@ -853,8 +855,9 @@ private class SpeedMeter {
 
 /**
  * Sending or receiving: the main bar is on top (size of the work, time left, and the bar itself filling as it goes), and
- * under it the list of what is moving, each file with a progress line of its own and a cross that cancels that one file
- * (after asking). A file that is in shows a tick; a cancelled one says so and leaves the totals.
+ * under it the list of what is moving, each file with a progress line of its own (several files can be moving at the
+ * same time), a ⏸ / ▶ that holds or carries on with that one file, and a cross that cancels it (after asking). A file
+ * that is in shows a tick; a cancelled one says so and leaves the totals.
  */
 @Composable
 private fun TransferListScreen(s: TransferState.Running, onSendMore: (() -> Unit)?) {
@@ -865,13 +868,14 @@ private fun TransferListScreen(s: TransferState.Running, onSendMore: (() -> Unit
     val accent = if (sending) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
 
     // what is still going to travel: a cancelled file is not part of it
-    val live = BatchPlan.live(s.items, s.doneBytes)
+    val live = BatchPlan.live(s.items)
     val fraction = live.fraction
     val speed = meter.update(live.doneBytes)
     val etaSeconds = if (speed > 1.0) ((live.totalBytes - live.doneBytes) / speed).toLong() else -1L
 
-    val finished = BatchPlan.completedCount(s.items, s.doneBytes)   // lines the batch has passed
-    val current = finished.coerceAtMost(s.items.size - 1)           // the line moving now
+    val current = BatchPlan.firstOpen(s.items)   // the first line that is not in yet: the list follows it
+    // several files move at once, so one paused file holds only itself; the batch waits only when every line left is paused
+    val holding = BatchPlan.holding(s.items)
 
     // The list follows the file that is moving. Dragging the list means "let me look around", so it stops following
     // until the moving file is on screen again.
@@ -930,8 +934,8 @@ private fun TransferListScreen(s: TransferState.Running, onSendMore: (() -> Unit
             fraction = fraction,
             total = Formatter.formatFileSize(context, live.totalBytes),
             doneLine = "${(fraction * 100).toInt()}% • تم ${Formatter.formatFileSize(context, live.doneBytes)}",
-            eta = "⏱️ ${formatEta(etaSeconds)}",
-            speedLine = if (speed > 1.0) "⚡ ${Formatter.formatFileSize(context, speed.toLong())}/ثانية" else null,
+            eta = if (holding) "⏸ متوقف مؤقتاً" else "⏱️ ${formatEta(etaSeconds)}",
+            speedLine = if (!holding && speed > 1.0) "⚡ ${Formatter.formatFileSize(context, speed.toLong())}/ثانية" else null,
             accent = accent,
             container = if (sending) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
         )
@@ -968,7 +972,11 @@ private fun TransferListScreen(s: TransferState.Running, onSendMore: (() -> Unit
             }
             LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
                 items(s.items) { item ->
-                    TransferRow(item, s.doneBytes, accent, onCancel = { asking = item })
+                    TransferRow(
+                        item, accent,
+                        onCancel = { asking = item },
+                        onTogglePause = { TransferSession.pauseItem(item, !item.paused) }
+                    )
                 }
             }
         }
@@ -1059,17 +1067,26 @@ private fun TransferHeader(
 }
 
 /**
- * One file (or one app): icon, name, size, its own progress line, a tick once it is in, and a cross to cancel just
- * this one. A cancelled line is greyed and struck through; it has no line and no cross.
+ * One file (or one app): icon, name, size, its own progress line, a tick once it is in, a ⏸ / ▶ that pauses and resumes
+ * just this one, and a cross to cancel it. A cancelled line is greyed and struck through; it has no line and no buttons.
  */
 @Composable
-private fun TransferRow(item: BatchItem, batchDone: Long, accent: Color, onCancel: () -> Unit) {
+private fun TransferRow(item: BatchItem, accent: Color, onCancel: () -> Unit, onTogglePause: () -> Unit) {
     val context = LocalContext.current
     val cancelled = item.cancelled
-    val complete = !cancelled && item.isComplete(batchDone)
-    val done = item.doneOf(batchDone)
-    val moving = !cancelled && !complete && done > 0
-    val fraction = item.fractionOf(batchDone)
+    val complete = !cancelled && item.isComplete
+    val paused = item.paused && !cancelled && !complete
+    val done = item.doneBytes
+    val moving = !cancelled && !complete && !paused && done > 0
+    val fraction = item.fraction
+    val sizeText: String = run {
+        val sizes = if (moving || (paused && done > 0)) {
+            Formatter.formatFileSize(context, done) + " / " + Formatter.formatFileSize(context, item.size)
+        } else {
+            Formatter.formatFileSize(context, item.size)
+        }
+        if (paused) "$sizes • متوقف مؤقتاً" else sizes
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -1089,11 +1106,7 @@ private fun TransferRow(item: BatchItem, batchDone: Long, accent: Color, onCance
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                if (moving) {
-                    Formatter.formatFileSize(context, done) + " / " + Formatter.formatFileSize(context, item.size)
-                } else {
-                    Formatter.formatFileSize(context, item.size)
-                },
+                sizeText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (cancelled) 0.6f else 1f)
             )
@@ -1107,7 +1120,7 @@ private fun TransferRow(item: BatchItem, batchDone: Long, accent: Color, onCance
                         .fillMaxWidth()
                         .height(4.dp)
                         .clip(RoundedCornerShape(2.dp)),
-                    color = accent,
+                    color = if (paused) accent.copy(alpha = 0.45f) else accent,
                     trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
                 )
             }
@@ -1127,6 +1140,12 @@ private fun TransferRow(item: BatchItem, batchDone: Long, accent: Color, onCance
                     tint = Color(0xFF10B981),
                     modifier = Modifier.size(24.dp)
                 )
+                paused -> Text(
+                    "متوقف",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 moving -> Text(
                     "${(fraction * 100).toInt()}%",
                     style = MaterialTheme.typography.labelMedium,
@@ -1134,6 +1153,19 @@ private fun TransferRow(item: BatchItem, batchDone: Long, accent: Color, onCance
                     color = accent
                 )
                 else -> Unit
+            }
+        }
+        // ⏸ pauses this file, ▶ carries on from the same byte (next to the cross; the space stays so the rows line up)
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            if (!complete && !cancelled) {
+                IconButton(onClick = onTogglePause, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        imageVector = if (item.paused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                        contentDescription = if (item.paused) "استكمال هذا الملف" else "إيقاف هذا الملف مؤقتاً",
+                        tint = if (item.paused) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
         }
         // the cross: only on a line that is not in yet and not cancelled already (the space stays so the rows line up)

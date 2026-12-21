@@ -477,18 +477,10 @@ class FileCancelTest {
         channel.output.writeResume(emptyList())
         channel.output.writeCancelMessage(77, 5)   // not in this batch
         channel.output.flush()
-        assertEquals(0L, channel.input.readLong())
-        var total = 0
-        while (true) {
-            val n = channel.input.readInt()
-            if (n == Protocol.CHUNK_END) break
-            assertTrue(n > 0)
-            channel.input.readFully(ByteArray(n))
-            total += n
-        }
-        assertEquals(20_000, total)
-        channel.input.readInt()   // CRC
-        assertEquals(Protocol.END_MARKER, channel.input.readInt())
+        val file = channel.input.readOneFile()
+        assertEquals(0L, file.start)
+        assertEquals(20_000, file.data.size)
+        channel.input.readDone()
         channel.output.writeByte(Protocol.MSG_FAILURES)
         channel.output.writeFailures(emptyList())
         done.join(10_000)

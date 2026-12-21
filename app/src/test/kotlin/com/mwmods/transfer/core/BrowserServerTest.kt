@@ -167,6 +167,15 @@ class BrowserServerTest {
         assertArrayEquals(payload, File(env.uploads, "hello w.bin").readBytes())
         assertTrue(env.recorder.events.any { it is BrowserEvent.Uploaded && it.name == "hello w.bin" })
         assertTrue(env.recorder.events.any { it is BrowserEvent.Downloaded })
+
+        // the page shows each file's progress from the status: index, bytes sent, size, 2 = complete
+        var progress = ""
+        for (attempt in 0 until 40) {
+            progress = text(request("GET", env.url("api/status?sid=$sid")).second)
+            if (progress.contains("[0,100,100,2]") && progress.contains("[1,300000,300000,2]")) break
+            Thread.sleep(50)   // the server closes the file's request just after the last byte left
+        }
+        assertTrue(progress, progress.contains("[0,100,100,2]") && progress.contains("[1,300000,300000,2]"))
     }
 
     @Test

@@ -24,35 +24,54 @@ import java.security.SecureRandom
  *   client -> server : int MAGIC                       (a wrong code makes the sender drop us)
  *   server -> client : int MAGIC
  *   server -> client : OFFER   (groups, each with its file list)
- *   client -> server : ACCEPT  (ids of the groups the receiver wants)
+ *   client -> server : ACCEPT  (ids of the groups the receiver wants, then one byte: how many files at once this phone allows)
  *   client -> server : RESUME  (what the receiver already holds of those files, see below)
- *   server -> client : for every accepted file, in order: long START, then the bytes from START to the end of the
- *                      file in chunks (int n > 0, then n bytes), then int 0 and the int CRC32 of the WHOLE file
- *   server -> client : int END_MARKER
+ *   server -> client : FRAMES (see below), then one DONE frame
  *   client -> server : byte MSG_FAILURES, then FAILURES (files whose CRC did not match)
  *
+ * Several files move at the same time over this one connection. Everything the sender writes after RESUME is a frame:
+ * a tag byte, then what the tag says. Frames of different files are mixed freely; a file is told apart by its
+ * (int group, int file) in every frame, and its own frames always come in order (BEGIN, DATA..., END or ABORT).
+ *   - FRAME_BEGIN  : int group, int file, long start. The file starts; the bytes from [start] to the end of the file follow
+ *                    in DATA frames. start = -1 (START_SKIPPED): the file is not coming (it was cancelled before it began),
+ *                    nothing else follows for it.
+ *   - FRAME_DATA   : int group, int file, int n (> 0), then n bytes of that file.
+ *   - FRAME_END    : int group, int file, int CRC32 of the WHOLE file. The file is complete.
+ *   - FRAME_ABORT  : int group, int file. The sender stopped this file half way (cancelled there): no CRC follows.
+ *   - FRAME_DONE   : int END_MARKER. Every file has ended; the sender now waits for the receiver's final answer.
+ *   - FRAME_BEAT   : nothing else. "Still here": written every few seconds when nothing else was, so the receiver (whose
+ *                    reads time out) can tell a quiet sender (everything paused, a big file being checked) from a dead one.
+ *   - FRAME_CANCELLED / FRAME_PAUSED / FRAME_RESUMED : int group, int file. Notices, see below.
+ * How many files move at once is the smaller of what the two phones allow (the receiver says its number with ACCEPT, the
+ * sender has its own). One means one after the other, as before.
+ *
  * Cancelling one file (either phone, any time): the user can drop a single file without stopping the rest.
- *   - START = -1 : the sender skips this file, nothing follows it (it was cancelled before it began)
- *   - a chunk of -1 instead of 0 : the sender stopped this file half way, no CRC follows
- *   - START = -2 or a chunk of -2, then int group, int file : a notice "this file was cancelled", valid wherever
- *     a START or a chunk could be; the file itself is dealt with when its turn comes
+ *   - sender -> receiver : FRAME_CANCELLED, a notice "this file was cancelled"; the file itself is dealt with by its own
+ *     frames (BEGIN with start -1 before it began, ABORT half way)
  *   - client -> server, any time between RESUME and the final answer : byte MSG_CANCEL, int group, int file
  *   - RESUME offset = -1 : the receiver does not want this file at all
  * A cancelled file counts as neither done nor failed. Files that already ended cannot be cancelled (if the receiver
  * drops one in the very moment its last byte is on the wire, the sender still counts it as sent).
  *
+ * Pausing one file (either phone, any time): the sender stops sending that file and keeps its place; the others carry on,
+ * and a file that has not begun is passed over until it is resumed. A "line" is what the screen shows: one file, or (an app,
+ * its OBB, its data) a whole group, written with file index -1.
+ *   - FRAME_PAUSED / FRAME_RESUMED : notice "this line is paused / resumed". Only the sender writes them.
+ *   - client -> server, any time between RESUME and the final answer : byte MSG_PAUSE or MSG_RESUME, int group, int file
+ *     (a request; the sender is the authority and answers with a notice of the state it ended up in)
+ *
  * Resuming: when a transfer breaks, the receiver keeps what arrived (a half-written file, and the files that
  * were complete). The next attempt offers the same files again; the receiver answers RESUME with, for every file
  * it holds, the number of bytes it has and the CRC32 of those bytes. The sender checks that CRC against the same
- * bytes of its own file: if they match it answers START = that number and only sends the rest, otherwise
- * START = 0 and the file goes again from the beginning. The final CRC always covers the whole file.
+ * bytes of its own file: if they match it answers BEGIN with start = that number and only sends the rest, otherwise
+ * start = 0 and the file goes again from the beginning. The final CRC always covers the whole file.
  *
  * Pure JVM code (no Android APIs) so it can be unit-tested on a desktop JVM.
  */
 object Protocol {
     const val MAGIC = 0x4D574431        // "MWD1"
     const val END_MARKER = 0x454E4421   // "END!"
-    const val VERSION = 5
+    const val VERSION = 7
 
     // Two-way sessions (Session.kt): the first byte a phone sends inside the encrypted channel.
     const val MODE_PULL = 0       // the host sends a queued batch to the guest
@@ -60,15 +79,27 @@ object Protocol {
     const val MODE_CONTROL = 2    // long-lived channel: the host tells the guest "come and pull"
     const val CTRL_NOTIFY = 1     // host -> guest on the control channel: a new batch is waiting
 
-    // Per-file cancel (see the wire description above).
+    // Frames the sender writes after RESUME (see the wire description above).
+    const val FRAME_BEGIN = 1
+    const val FRAME_DATA = 2
+    const val FRAME_END = 3
+    const val FRAME_ABORT = 4
+    const val FRAME_DONE = 5
+    const val FRAME_BEAT = 6
+    const val FRAME_CANCELLED = 7
+    const val FRAME_PAUSED = 8
+    const val FRAME_RESUMED = 9
     const val START_SKIPPED = -1L
-    const val START_NOTICE = -2L
-    const val CHUNK_END = 0
-    const val CHUNK_ABORT = -1
-    const val CHUNK_NOTICE = -2
     const val RESUME_CANCELLED = -1L
-    const val MSG_CANCEL = 1      // receiver -> sender: "I do not want this file (any more)"
-    const val MSG_FAILURES = 2    // receiver -> sender: the final answer
+
+    // Receiver -> sender messages.
+    const val MSG_CANCEL = 1      // "I do not want this file (any more)"
+    const val MSG_FAILURES = 2    // the final answer
+    const val MSG_PAUSE = 3       // "hold this file"
+    const val MSG_RESUME = 4      // "carry on with this file"
+
+    /** The most files that can move at once (the setting is 1..this). */
+    const val MAX_PARALLEL = 6
 
     const val STATUS_OK = 0
     const val STATUS_BAD_VERSION = 2
@@ -84,6 +115,9 @@ object Protocol {
 
     /** A sender that moved no byte for this long is stuck on a dead connection: it drops it so the batch can be retried. */
     const val STALL_TIMEOUT_MS = 40_000L
+
+    /** While a file is paused the sender says "still here" this often, so the receiver (whose reads time out after [IO_TIMEOUT_MS]) knows the connection is alive. */
+    const val HOLD_BEAT_MS = 5_000L
 
     // Two-way sessions: single bytes on the control channel.
     const val CTRL_RETRY = 2      // host -> guest: "send your last failed batch again"
@@ -313,13 +347,17 @@ internal fun DataInputStream.readOffer(): List<GroupOffer> {
     return groups
 }
 
-internal fun DataOutputStream.writeAccept(ids: Collection<Int>) {
+internal fun DataOutputStream.writeAccept(ids: Collection<Int>, parallel: Int = 1) {
     writeInt(ids.size)
     for (id in ids) writeInt(id)
+    writeByte(parallel.coerceIn(1, Protocol.MAX_PARALLEL))
     flush()
 }
 
-internal fun DataInputStream.readAccept(offered: List<GroupOffer>): Set<Int> {
+/** What the receiver wants: [ids] of the offered groups, and how many files at once it allows. */
+internal class Accepted(val ids: Set<Int>, val parallel: Int)
+
+internal fun DataInputStream.readAccept(offered: List<GroupOffer>): Accepted {
     val known = offered.map { it.id }.toSet()
     val count = readInt()
     if (count !in 0..offered.size) throw IOException("Bad accept count: $count")
@@ -329,7 +367,9 @@ internal fun DataInputStream.readAccept(offered: List<GroupOffer>): Set<Int> {
         if (id !in known) throw IOException("Receiver accepted unknown group $id")
         accepted.add(id)
     }
-    return accepted
+    val parallel = readUnsignedByte()
+    if (parallel !in 1..Protocol.MAX_PARALLEL) throw IOException("Bad parallel count: $parallel")
+    return Accepted(accepted, parallel)
 }
 
 internal fun DataOutputStream.writeFailures(failed: List<FailedFile>) {
@@ -378,6 +418,13 @@ internal fun DataInputStream.readResume(maxCount: Int): List<ResumeEntry> {
         list.add(ResumeEntry(groupId, fileIndex, offset, crc))
     }
     return list
+}
+
+/** A line that the receiver's user paused or resumed: a request to the sender, which holds the stream. */
+internal fun DataOutputStream.writePauseMessage(groupId: Int, fileIndex: Int, paused: Boolean) {
+    writeByte(if (paused) Protocol.MSG_PAUSE else Protocol.MSG_RESUME)
+    writeInt(groupId)
+    writeInt(fileIndex)
 }
 
 /** A file that one phone cancelled: the receiver tells the sender with this message, the sender tells the receiver with a notice. */

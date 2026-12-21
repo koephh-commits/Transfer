@@ -125,7 +125,7 @@ class SessionRetryTest {
 
     @Test
     fun aBatchTheGuestSends_breaks_andTheUserIsNotAskedAgain() {
-        val size = 3_000_000
+        val size = 40_000_000   // big enough that the cut (made once 800 KB are written) really lands half way
         val guestSrc = randomDir("guestSrc", "big.bin", size)
         val hostOut = tmp.newFolder("hostOut")
         val token = Protocol.newToken()

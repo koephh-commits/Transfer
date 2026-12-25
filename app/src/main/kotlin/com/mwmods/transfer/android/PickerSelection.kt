@@ -76,17 +76,17 @@ internal fun PickerToolbar(
     var menu by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (selecting) {
-            ToolbarButton("إنهاء التحديد", onClick = onExitSelecting) {
-                Icon(Icons.Default.Close, contentDescription = "إنهاء التحديد", modifier = Modifier.size(22.dp))
+            ToolbarButton(tr("إنهاء التحديد", "Finish selection"), onClick = onExitSelecting) {
+                Icon(Icons.Default.Close, contentDescription = tr("إنهاء التحديد", "Finish selection"), modifier = Modifier.size(22.dp))
             }
         } else if (showBack) {
-            ToolbarButton("رجوع", onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع", modifier = Modifier.size(24.dp))
+            ToolbarButton(tr("رجوع", "Back"), onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("رجوع", "Back"), modifier = Modifier.size(24.dp))
             }
         }
         Column(Modifier.weight(1f).padding(start = if (!selecting && !showBack) 12.dp else 4.dp, end = 4.dp)) {
             Text(
-                if (!selecting) title else if (pickedCount == 0) "اختر عناصر" else "$pickedCount محدد",
+                if (!selecting) title else if (pickedCount == 0) tr("اختر عناصر", "Select items") else tr("$pickedCount محدد", "$pickedCount selected"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -94,7 +94,7 @@ internal fun PickerToolbar(
             )
             if (selecting) {
                 Text(
-                    "اضغط مطولًا لتحديد نطاق",
+                    tr("اضغط مطولًا لتحديد نطاق", "Long-press to select a range"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -103,16 +103,16 @@ internal fun PickerToolbar(
             }
         }
         if (selecting && canSelectAll) {
-            TextButton(onClick = onToggleAll) { Text(if (allSelected) "إلغاء الكل" else "الكل") }
+            TextButton(onClick = onToggleAll) { Text(if (allSelected) tr("إلغاء الكل", "Deselect all") else tr("الكل", "All")) }
         }
         if (canSelect) {
             Box {
-                ToolbarButton("المزيد", onClick = { menu = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "المزيد", modifier = Modifier.size(24.dp))
+                ToolbarButton(tr("المزيد", "More"), onClick = { menu = true }) {
+                    Icon(Icons.Default.MoreVert, contentDescription = tr("المزيد", "More"), modifier = Modifier.size(24.dp))
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
-                        text = { Text(if (selecting) "إنهاء التحديد" else "تحديد متعدد") },
+                        text = { Text(if (selecting) tr("إنهاء التحديد", "Finish selection") else tr("تحديد متعدد", "Multi-select")) },
                         onClick = {
                             menu = false
                             if (selecting) onExitSelecting() else onStartSelecting()

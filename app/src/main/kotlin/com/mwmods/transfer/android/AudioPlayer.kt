@@ -337,7 +337,7 @@ internal fun AudioPlayerSheet(
 
             if (player.failed) {
                 Text(
-                    "تعذّر تشغيل هذا الملف",
+                    tr("تعذّر تشغيل هذا الملف", "Couldn’t play this file"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -372,7 +372,7 @@ internal fun AudioPlayerSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = { move(-1) }, enabled = items.size > 1, modifier = Modifier.size(52.dp)) {
-                        Icon(Icons.Default.SkipPrevious, contentDescription = "السابق", modifier = Modifier.size(30.dp))
+                        Icon(Icons.Default.SkipPrevious, contentDescription = tr("السابق", "Previous"), modifier = Modifier.size(30.dp))
                     }
                     Spacer(Modifier.size(16.dp))
                     Box(
@@ -385,14 +385,14 @@ internal fun AudioPlayerSheet(
                     ) {
                         Icon(
                             if (player.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (player.playing) "إيقاف مؤقت" else "تشغيل",
+                            contentDescription = if (player.playing) tr("إيقاف مؤقت", "Pause") else tr("تشغيل", "Play"),
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(34.dp)
                         )
                     }
                     Spacer(Modifier.size(16.dp))
                     IconButton(onClick = { move(1) }, enabled = items.size > 1, modifier = Modifier.size(52.dp)) {
-                        Icon(Icons.Default.SkipNext, contentDescription = "التالي", modifier = Modifier.size(30.dp))
+                        Icon(Icons.Default.SkipNext, contentDescription = tr("التالي", "Next"), modifier = Modifier.size(30.dp))
                     }
                 }
             }
@@ -400,9 +400,9 @@ internal fun AudioPlayerSheet(
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { onToggle(current) }, modifier = Modifier.weight(1f)) {
-                    Text(if (picked) "✓ محدد (إلغاء)" else "تحديد للإرسال")
+                    Text(if (picked) tr("✓ محدد (إلغاء)", "✓ Selected (undo)") else tr("تحديد للإرسال", "Select to send"))
                 }
-                OutlinedButton(onClick = { close() }, modifier = Modifier.weight(1f)) { Text("إغلاق") }
+                OutlinedButton(onClick = { close() }, modifier = Modifier.weight(1f)) { Text(tr("إغلاق", "Close")) }
             }
         }
     }

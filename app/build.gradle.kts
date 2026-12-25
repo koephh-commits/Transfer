@@ -26,8 +26,8 @@ android {
         // لغات التطبيق: العربية والإنجليزية فقط؛ ترجمات المكتبات (appcompat وغيرها) للغات أخرى تُحذف من الـ APK
         // (resourceConfigurations هو الاسم في AGP 8.7؛ localeFilters لا يوجد إلا من 8.8)
         resourceConfigurations += listOf("ar", "en")
-        versionCode = 27
-        versionName = "5.9.9"
+        versionCode = 28
+        versionName = "5.10.0"
     }
 
     signingConfigs {

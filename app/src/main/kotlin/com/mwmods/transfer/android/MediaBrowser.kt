@@ -99,7 +99,7 @@ internal fun AccessNeeded(text: String, button: String, onGrant: () -> Unit, onS
         Button(onClick = onGrant) { Text(button) }
         if (onSettings != null) {
             Spacer(Modifier.height(8.dp))
-            TextButton(onClick = onSettings) { Text("فتح إعدادات التطبيق") }
+            TextButton(onClick = onSettings) { Text(tr("فتح إعدادات التطبيق", "Open app settings")) }
         }
     }
 }
@@ -270,8 +270,8 @@ internal fun MediaPickerScreen(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 !granted -> AccessNeeded(
-                    text = "لعرض ${kind.label} داخل التطبيق يحتاج أندرويد إذنك بقراءتها. التطبيق لا يرفع شيئًا إلى الإنترنت.",
-                    button = "السماح",
+                    text = tr("لعرض ${kind.label} داخل التطبيق يحتاج أندرويد إذنك بقراءتها. التطبيق لا يرفع شيئًا إلى الإنترنت.", "To show ${kind.label} inside the app, Android needs your permission to read them. The app uploads nothing to the internet."),
+                    button = tr("السماح", "Allow"),
                     onGrant = { permissionLauncher.launch(MediaAccess.permissionFor(kind)) },
                     onSettings = if (denied) ({ context.startActivity(WifiHelper.appSettingsIntent(context)) }) else null
                 )
@@ -308,7 +308,7 @@ internal fun MediaPickerScreen(
 
         if (!embedded) {
             Button(onClick = onClose, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                Text("تم (${selection.uris.size} محدد)", fontSize = 18.sp)
+                Text(tr("تم (${selection.uris.size} محدد)", "Done (${selection.uris.size} selected)"), fontSize = 18.sp)
             }
         }
     }
@@ -349,12 +349,12 @@ private fun AlbumList(
                 Column(Modifier.weight(1f)) {
                     Text(album.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        if (picked > 0) "${album.items.size} • محدد $picked" else "${album.items.size}",
+                        if (picked > 0) tr("${album.items.size} • محدد $picked", "${album.items.size} • $picked selected") else "${album.items.size}",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
                 if (selecting) {
-                    TextButton(onClick = { onOpen(album) }) { Text("فتح") }
+                    TextButton(onClick = { onOpen(album) }) { Text(tr("فتح", "Open")) }
                     // only shows the state: the tap is handled by the whole row
                     TriStateCheckbox(
                         state = when {

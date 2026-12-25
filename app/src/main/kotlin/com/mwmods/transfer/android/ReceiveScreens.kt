@@ -214,7 +214,7 @@ internal fun PreparingScreen(s: TransferState.Preparing) {
             modifier = Modifier.fillMaxWidth().height(50.dp),
             shape = RoundedCornerShape(16.dp)
         ) {
-            Text("إلغاء العملية", style = MaterialTheme.typography.titleSmall)
+            Text(tr("إلغاء العملية", "Cancel transfer"), style = MaterialTheme.typography.titleSmall)
         }
     }
 }
@@ -247,7 +247,7 @@ internal fun WaitingScreen(link: SessionLink) {
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                "جاهز للإرسال • امسح الرمز للاتصال",
+                tr("جاهز للإرسال • امسح الرمز للاتصال", "Ready to send • Scan the code to connect"),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -293,10 +293,10 @@ internal fun WaitingScreen(link: SessionLink) {
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("١", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                        Text(tr("١", "1"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
                     }
                     Spacer(Modifier.width(10.dp))
-                    Text("على الهاتف الآخر، افتح التطبيق", style = MaterialTheme.typography.bodyMedium)
+                    Text(tr("على الهاتف الآخر، افتح التطبيق", "On the other phone, open the app"), style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -307,10 +307,10 @@ internal fun WaitingScreen(link: SessionLink) {
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("٢", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                        Text(tr("٢", "2"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
                     }
                     Spacer(Modifier.width(10.dp))
-                    Text("اضغط على زر «استلام ملفات»", style = MaterialTheme.typography.bodyMedium)
+                    Text(tr("اضغط على زر «استلام ملفات»", "Tap “Receive files”"), style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -321,10 +321,10 @@ internal fun WaitingScreen(link: SessionLink) {
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("٣", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                        Text(tr("٣", "3"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
                     }
                     Spacer(Modifier.width(10.dp))
-                    Text("وجّه الكاميرا نحو الرمز للاتصال والبدء فوراً", style = MaterialTheme.typography.bodyMedium)
+                    Text(tr("وجّه الكاميرا نحو الرمز للاتصال والبدء فوراً", "Point the camera at the code to connect and start right away"), style = MaterialTheme.typography.bodyMedium)
                 }
 
                 val wifi = link.wifi
@@ -338,7 +338,7 @@ internal fun WaitingScreen(link: SessionLink) {
                             .padding(10.dp)
                     ) {
                         Text(
-                            "شبكة مؤقتة «${wifi.ssid}» — سيتصل بها الجهاز تلقائياً",
+                            tr("شبكة مؤقتة «${wifi.ssid}» — سيتصل بها الجهاز تلقائياً", "Temporary network “${wifi.ssid}” — the device will join it automatically"),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -356,7 +356,7 @@ internal fun WaitingScreen(link: SessionLink) {
             modifier = Modifier.fillMaxWidth().height(48.dp),
             shape = RoundedCornerShape(14.dp)
         ) {
-            Text("إلغاء")
+            Text(tr("إلغاء", "Cancel"))
         }
     }
 }
@@ -414,7 +414,7 @@ private class GrantFlow(
             if (!InstallerObb.hasPermission(context)) {
                 Toast.makeText(
                     context,
-                    "لم يُمنح الإذن، ستُحفظ ملفات OBB وتُنقل بعد منحه (من الشاشة الرئيسية)",
+                    tr("لم يُمنح الإذن، ستُحفظ ملفات OBB وتُنقل بعد منحه (من الشاشة الرئيسية)", "Permission not granted, OBB files will be saved and moved after you grant it (from the home screen)"),
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -431,7 +431,7 @@ private class GrantFlow(
                 // not lost: the data waits, and moves once the folder is granted (button on the home screen)
                 Toast.makeText(
                     context,
-                    "لم يُمنح مجلد «${group.title}»، ستُحفظ البيانات وتُنقل بعد منح الإذن",
+                    tr("لم يُمنح مجلد «${group.title}»، ستُحفظ البيانات وتُنقل بعد منح الإذن", "Folder “${group.title}” not granted, the data will be saved and moved after you grant access"),
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -445,7 +445,7 @@ private class GrantFlow(
             waitingForInstallPermission = true
             Toast.makeText(
                 context,
-                "فعّل «السماح من هذا المصدر» ثم ارجع إلى التطبيق (لازم لحفظ ملفات OBB)",
+                tr("فعّل «السماح من هذا المصدر» ثم ارجع إلى التطبيق (لازم لحفظ ملفات OBB)", "Enable “Allow from this source”, then return to the app (needed to save OBB files)"),
                 Toast.LENGTH_LONG
             ).show()
             try {
@@ -470,7 +470,7 @@ private class GrantFlow(
         current = group
         Toast.makeText(
             context,
-            "اختر المجلد الظاهر ثم اضغط «استخدام هذا المجلد» (يجب أن يكون التطبيق مثبّتاً)",
+            tr("اختر المجلد الظاهر ثم اضغط «استخدام هذا المجلد» (يجب أن يكون التطبيق مثبّتاً)", "Choose the folder shown, then tap “Use this folder” (the app must be installed)"),
             Toast.LENGTH_LONG
         ).show()
         launch(SafAccess.grantIntent(area, group.meta[Meta.PACKAGE].orEmpty()))
@@ -509,11 +509,11 @@ internal fun ChooseScreen(offers: List<GroupOffer>, note: String? = null) {
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text("عرض ملفات واردة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(tr("عرض ملفات واردة", "Incoming files"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "المجموع: ${offers.size} عناصر • ${Formatter.formatFileSize(context, chosenBytes)}",
+                    tr("المجموع: ${offers.size} عناصر • ${Formatter.formatFileSize(context, chosenBytes)}", "Total: ${offers.size} items • ${Formatter.formatFileSize(context, chosenBytes)}"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -523,7 +523,7 @@ internal fun ChooseScreen(offers: List<GroupOffer>, note: String? = null) {
                     selected = if (allSelected) emptySet() else offers.filter { !unavailable(it) }.map { it.id }.toSet()
                 }
             ) {
-                Text(if (allSelected) "إلغاء التحديد" else "تحديد الكل")
+                Text(if (allSelected) tr("إلغاء التحديد", "Deselect") else tr("تحديد الكل", "Select all"))
             }
         }
 
@@ -597,24 +597,24 @@ internal fun ChooseScreen(offers: List<GroupOffer>, note: String? = null) {
                             Spacer(Modifier.height(2.dp))
                             val version = offer.meta[Meta.VERSION_NAME]?.takeIf { it.isNotBlank() && offer.kind == GroupKind.APP }
                             Text(
-                                kindLabel(offer.kind) + (if (version != null) " • الإصدار $version" else "") +
-                                    " • ${offer.files.size} ملف • " + Formatter.formatFileSize(context, offer.totalBytes),
+                                kindLabel(offer.kind) + (if (version != null) tr(" • الإصدار $version", " • Version $version") else "") +
+                                    tr(" • ${offer.files.size} ملف • ", " • ${offer.files.size} files • ") + Formatter.formatFileSize(context, offer.totalBytes),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             when {
                                 disabled -> Text(
-                                    "غير مدعوم على أندرويد 13 وما فوق",
+                                    tr("غير مدعوم على أندرويد 13 وما فوق", "Not supported on Android 13 and above"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.error
                                 )
                                 needsInstallPermission(context, offer) -> Text(
-                                    "يحتاج إذن تثبيت لحفظ OBB",
+                                    tr("يحتاج إذن تثبيت لحفظ OBB", "Needs install permission to save OBB"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 waitsForInstall(offer) -> Text(
-                                    "يُنقل تلقائياً بعد تثبيت التطبيق",
+                                    tr("يُنقل تلقائياً بعد تثبيت التطبيق", "Moves automatically after the app is installed"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.secondary
                                 )
@@ -644,7 +644,7 @@ internal fun ChooseScreen(offers: List<GroupOffer>, note: String? = null) {
                 grants.start()
             }
         ) {
-            Text("استلام الملفات (${Formatter.formatFileSize(context, chosenBytes)})", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(tr("استلام الملفات (${Formatter.formatFileSize(context, chosenBytes)})", "Receive files (${Formatter.formatFileSize(context, chosenBytes)})"), fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(
@@ -652,7 +652,7 @@ internal fun ChooseScreen(offers: List<GroupOffer>, note: String? = null) {
             modifier = Modifier.fillMaxWidth().height(48.dp),
             shape = RoundedCornerShape(16.dp)
         ) {
-            Text("رفض العرض")
+            Text(tr("رفض العرض", "Decline"))
         }
     }
 }
@@ -661,9 +661,9 @@ internal fun ChooseScreen(offers: List<GroupOffer>, note: String? = null) {
 
 private fun formatEta(seconds: Long): String = when {
     seconds < 0 -> "…"
-    seconds < 60 -> "$seconds ثانية"
-    seconds < 3600 -> "${seconds / 60} دقيقة"
-    else -> "${seconds / 3600} ساعة و${(seconds % 3600) / 60} دقيقة"
+    seconds < 60 -> tr("$seconds ثانية", "$seconds s")
+    seconds < 3600 -> tr("${seconds / 60} دقيقة", "${seconds / 60} min")
+    else -> tr("${seconds / 3600} ساعة و${(seconds % 3600) / 60} دقيقة", "${seconds / 3600} h ${(seconds % 3600) / 60} min")
 }
 
 /**
@@ -721,7 +721,7 @@ private fun PlainRunningScreen(s: TransferState.Running, onSendMore: (() -> Unit
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                if (s.role == Role.SEND) "جارٍ إرسال الملفات…" else "جارٍ استلام الملفات…",
+                if (s.role == Role.SEND) tr("جارٍ إرسال الملفات…", "Sending files…") else tr("جارٍ استلام الملفات…", "Receiving files…"),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = if (s.role == Role.SEND) MaterialTheme.colorScheme.onPrimaryContainer
@@ -759,7 +759,7 @@ private fun PlainRunningScreen(s: TransferState.Running, onSendMore: (() -> Unit
 
         // Bytes Transferred
         Text(
-            "${Formatter.formatFileSize(context, s.doneBytes)} من ${Formatter.formatFileSize(context, s.totalBytes)}",
+            tr("${Formatter.formatFileSize(context, s.doneBytes)} من ${Formatter.formatFileSize(context, s.totalBytes)}", "${Formatter.formatFileSize(context, s.doneBytes)} of ${Formatter.formatFileSize(context, s.totalBytes)}"),
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface
@@ -780,7 +780,7 @@ private fun PlainRunningScreen(s: TransferState.Running, onSendMore: (() -> Unit
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        "⚡ ${Formatter.formatFileSize(context, speed.toLong())}/ثانية",
+                        tr("⚡ ${Formatter.formatFileSize(context, speed.toLong())}/ثانية", "⚡ ${Formatter.formatFileSize(context, speed.toLong())}/s"),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -816,12 +816,12 @@ private fun PlainRunningScreen(s: TransferState.Running, onSendMore: (() -> Unit
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             ) {
-                Text("إرسال ملفات إضافية أثناء النقل ➕", fontWeight = FontWeight.Bold)
+                Text(tr("إرسال ملفات إضافية أثناء النقل ➕", "Send more files during the transfer ➕"), fontWeight = FontWeight.Bold)
             }
             if (queued > 0) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "بانتظار الإرسال: $queued دفعات",
+                    tr("بانتظار الإرسال: $queued دفعات", "Waiting to send: $queued batches"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -834,7 +834,7 @@ private fun PlainRunningScreen(s: TransferState.Running, onSendMore: (() -> Unit
             modifier = Modifier.fillMaxWidth().height(48.dp),
             shape = RoundedCornerShape(16.dp)
         ) {
-            Text("إلغاء العملية")
+            Text(tr("إلغاء العملية", "Cancel transfer"))
         }
     }
 }
@@ -900,10 +900,10 @@ private fun TransferListScreen(s: TransferState.Running, onSendMore: (() -> Unit
     asking?.let { item ->
         AlertDialog(
             onDismissRequest = { asking = null },
-            title = { Text("إلغاء الملف") },
+            title = { Text(tr("إلغاء الملف", "Cancel file")) },
             text = {
                 Column {
-                    Text("هل أنت متأكد من إلغاء هذا الملف؟")
+                    Text(tr("هل أنت متأكد من إلغاء هذا الملف؟", "Are you sure you want to cancel this file?"))
                     Spacer(Modifier.height(8.dp))
                     Text(
                         item.title,
@@ -920,11 +920,11 @@ private fun TransferListScreen(s: TransferState.Running, onSendMore: (() -> Unit
                     asking = null
                     TransferSession.cancelItem(item)
                 }) {
-                    Text("نعم، إلغاء", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    Text(tr("نعم، إلغاء", "Yes, cancel"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { asking = null }) { Text("لا، متابعة") }
+                TextButton(onClick = { asking = null }) { Text(tr("لا، متابعة", "No, continue")) }
             }
         )
     }
@@ -933,9 +933,9 @@ private fun TransferListScreen(s: TransferState.Running, onSendMore: (() -> Unit
         TransferHeader(
             fraction = fraction,
             total = Formatter.formatFileSize(context, live.totalBytes),
-            doneLine = "${(fraction * 100).toInt()}% • تم ${Formatter.formatFileSize(context, live.doneBytes)}",
-            eta = if (holding) "⏸ متوقف مؤقتاً" else "⏱️ ${formatEta(etaSeconds)}",
-            speedLine = if (!holding && speed > 1.0) "⚡ ${Formatter.formatFileSize(context, speed.toLong())}/ثانية" else null,
+            doneLine = tr("${(fraction * 100).toInt()}% • تم ${Formatter.formatFileSize(context, live.doneBytes)}", "${(fraction * 100).toInt()}% • ${Formatter.formatFileSize(context, live.doneBytes)} done"),
+            eta = if (holding) tr("⏸ متوقف مؤقتاً", "⏸ Paused") else "⏱️ ${formatEta(etaSeconds)}",
+            speedLine = if (!holding && speed > 1.0) tr("⚡ ${Formatter.formatFileSize(context, speed.toLong())}/ثانية", "⚡ ${Formatter.formatFileSize(context, speed.toLong())}/s") else null,
             accent = accent,
             container = if (sending) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
         )
@@ -959,7 +959,7 @@ private fun TransferListScreen(s: TransferState.Running, onSendMore: (() -> Unit
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    if (sending) "جارٍ إرسال الملفات…" else "جارٍ استلام الملفات…",
+                    if (sending) tr("جارٍ إرسال الملفات…", "Sending files…") else tr("جارٍ استلام الملفات…", "Receiving files…"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = accent
@@ -993,12 +993,12 @@ private fun TransferListScreen(s: TransferState.Running, onSendMore: (() -> Unit
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             ) {
-                Text("إرسال ملفات إضافية أثناء النقل ➕", fontWeight = FontWeight.Bold)
+                Text(tr("إرسال ملفات إضافية أثناء النقل ➕", "Send more files during the transfer ➕"), fontWeight = FontWeight.Bold)
             }
             if (queued > 0) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "بانتظار الإرسال: $queued دفعات",
+                    tr("بانتظار الإرسال: $queued دفعات", "Waiting to send: $queued batches"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.fillMaxWidth(),
@@ -1012,7 +1012,7 @@ private fun TransferListScreen(s: TransferState.Running, onSendMore: (() -> Unit
             modifier = Modifier.fillMaxWidth().height(48.dp),
             shape = RoundedCornerShape(16.dp)
         ) {
-            Text("إلغاء العملية")
+            Text(tr("إلغاء العملية", "Cancel transfer"))
         }
     }
 }
@@ -1085,7 +1085,7 @@ private fun TransferRow(item: BatchItem, accent: Color, onCancel: () -> Unit, on
         } else {
             Formatter.formatFileSize(context, item.size)
         }
-        if (paused) "$sizes • متوقف مؤقتاً" else sizes
+        if (paused) tr("$sizes • متوقف مؤقتاً", "$sizes • Paused") else sizes
     }
     Row(
         Modifier
@@ -1129,7 +1129,7 @@ private fun TransferRow(item: BatchItem, accent: Color, onCancel: () -> Unit, on
         Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
             when {
                 cancelled -> Text(
-                    "ملغي",
+                    tr("ملغي", "Cancelled"),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.error
@@ -1141,7 +1141,7 @@ private fun TransferRow(item: BatchItem, accent: Color, onCancel: () -> Unit, on
                     modifier = Modifier.size(24.dp)
                 )
                 paused -> Text(
-                    "متوقف",
+                    tr("متوقف", "Stopped"),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1161,7 +1161,7 @@ private fun TransferRow(item: BatchItem, accent: Color, onCancel: () -> Unit, on
                 IconButton(onClick = onTogglePause, modifier = Modifier.size(40.dp)) {
                     Icon(
                         imageVector = if (item.paused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                        contentDescription = if (item.paused) "استكمال هذا الملف" else "إيقاف هذا الملف مؤقتاً",
+                        contentDescription = if (item.paused) tr("استكمال هذا الملف", "Resume this file") else tr("إيقاف هذا الملف مؤقتاً", "Pause this file"),
                         tint = if (item.paused) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(24.dp)
                     )
@@ -1174,7 +1174,7 @@ private fun TransferRow(item: BatchItem, accent: Color, onCancel: () -> Unit, on
                 IconButton(onClick = onCancel, modifier = Modifier.size(40.dp)) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "إلغاء هذا الملف",
+                        contentDescription = tr("إلغاء هذا الملف", "Cancel this file"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
@@ -1216,10 +1216,10 @@ internal fun SessionStatusBar() {
     val queued by TransferSession.queued.collectAsState()
     val running = state as? TransferState.Running
     val label = if (running == null) {
-        "الاتصال قائم، لا توجد عملية جارية"
+        tr("الاتصال قائم، لا توجد عملية جارية", "Connected, nothing in progress")
     } else {
         val percent = if (running.totalBytes > 0) (running.doneBytes * 100 / running.totalBytes).toInt() else 0
-        (if (running.role == Role.SEND) "جارٍ الإرسال… " else "جارٍ الاستلام… ") + percent + "%"
+        (if (running.role == Role.SEND) tr("جارٍ الإرسال… ", "Sending… ") else tr("جارٍ الاستلام… ", "Receiving… ")) + percent + "%"
     }
     androidx.compose.material3.Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -1228,7 +1228,7 @@ internal fun SessionStatusBar() {
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(
-                if (queued > 0) label + " • بانتظار الإرسال: " + queued else label,
+                if (queued > 0) label + tr(" • بانتظار الإرسال: ", " • Waiting to send: ") + queued else label,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium
             )
@@ -1293,9 +1293,9 @@ internal fun FinishedScreen(
             Text(
                 when {
                     nothing && note != null -> note
-                    nothing -> "لم يتم نقل أي شيء"
-                    s.result.ok -> "تم النقل بنجاح!"
-                    else -> "اكتمل النقل مع ${s.result.failed.size} ملف تالف"
+                    nothing -> tr("لم يتم نقل أي شيء", "Nothing was transferred")
+                    s.result.ok -> tr("تم النقل بنجاح!", "Transfer completed!")
+                    else -> tr("اكتمل النقل مع ${s.result.failed.size} ملف تالف", "Transfer finished with ${s.result.failed.size} damaged files")
                 },
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
@@ -1311,7 +1311,7 @@ internal fun FinishedScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        "حُفظت في التنزيلات داخل «${AndroidDestinationResolver.folderName(context)}»",
+                        tr("حُفظت في التنزيلات داخل «${AndroidDestinationResolver.folderName(context)}»", "Saved in Downloads inside “${AndroidDestinationResolver.folderName(context)}”"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -1328,7 +1328,7 @@ internal fun FinishedScreen(
 
         // Received apps list with install action
         if (s.receivedApps.isNotEmpty()) {
-            Text("التطبيقات المستلمة:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+            Text(tr("التطبيقات المستلمة:", "Received apps:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(6.dp))
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(s.receivedApps, key = { it.packageName }) { app ->
@@ -1352,7 +1352,7 @@ internal fun FinishedScreen(
                     .padding(10.dp)
             ) {
                 Text(
-                    "الاتصال ما زال قائماً: يمكن لأي جهاز إرسال ملفات إضافية الآن",
+                    tr("الاتصال ما زال قائماً: يمكن لأي جهاز إرسال ملفات إضافية الآن", "Still connected: either device can send more files now"),
                     style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
@@ -1364,7 +1364,7 @@ internal fun FinishedScreen(
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(16.dp)
             ) {
-                Text("إرسال ملفات إلى الجهاز الآخر", fontWeight = FontWeight.Bold)
+                Text(tr("إرسال ملفات إلى الجهاز الآخر", "Send files to the other device"), fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
@@ -1374,7 +1374,7 @@ internal fun FinishedScreen(
                 },
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(16.dp)
-            ) { Text("إنهاء الاتصال") }
+            ) { Text(tr("إنهاء الاتصال", "End connection")) }
         } else {
             // the connection ended before everything went through: one tap carries on, from where it stopped
             if (s.restart != RestartKind.NONE) {
@@ -1384,7 +1384,7 @@ internal fun FinishedScreen(
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Text(
-                        if (s.restart == RestartKind.RECONNECT) "إعادة الاتصال وإكمال النقل" else "إعادة الإرسال من حيث توقف",
+                        if (s.restart == RestartKind.RECONNECT) tr("إعادة الاتصال وإكمال النقل", "Reconnect and finish the transfer") else tr("إعادة الإرسال من حيث توقف", "Resend from where it stopped"),
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -1405,7 +1405,7 @@ internal fun FinishedScreen(
                             contentDescription = null,
                             modifier = Modifier.size(20.dp)
                         )
-                        Text("تصفح الملفات في المكتبة", fontWeight = FontWeight.Bold)
+                        Text(tr("تصفح الملفات في المكتبة", "Browse files in the Library"), fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -1414,7 +1414,7 @@ internal fun FinishedScreen(
                 onClick = onDone,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(16.dp)
-            ) { Text("تم والعودة للرئيسية", fontWeight = FontWeight.Bold) }
+            ) { Text(tr("تم والعودة للرئيسية", "Done, back to home"), fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -1423,10 +1423,10 @@ internal fun FinishedScreen(
 internal fun FailedScreen(s: TransferState.Failed, onBack: () -> Unit) {
     val context = LocalContext.current
     val fix: Pair<String, Intent>? = when (s.fix) {
-        NetworkFix.LOCATION_SETTINGS -> "فتح إعدادات الموقع" to WifiHelper.locationSettingsIntent()
-        NetworkFix.HOTSPOT_SETTINGS -> "فتح إعدادات الشبكة" to WifiHelper.hotspotSettingsIntent()
-        NetworkFix.WIFI_PANEL -> "تشغيل الواي فاي" to WifiHelper.wifiPanelIntent()
-        NetworkFix.APP_SETTINGS -> "فتح أذونات التطبيق" to WifiHelper.appSettingsIntent(context)
+        NetworkFix.LOCATION_SETTINGS -> tr("فتح إعدادات الموقع", "Open location settings") to WifiHelper.locationSettingsIntent()
+        NetworkFix.HOTSPOT_SETTINGS -> tr("فتح إعدادات الشبكة", "Open network settings") to WifiHelper.hotspotSettingsIntent()
+        NetworkFix.WIFI_PANEL -> tr("تشغيل الواي فاي", "Turn on Wi-Fi") to WifiHelper.wifiPanelIntent()
+        NetworkFix.APP_SETTINGS -> tr("فتح أذونات التطبيق", "Open app permissions") to WifiHelper.appSettingsIntent(context)
         NetworkFix.NONE -> null
     }
 
@@ -1448,7 +1448,7 @@ internal fun FailedScreen(s: TransferState.Failed, onBack: () -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            "تعذّر إكمال النقل",
+            tr("تعذّر إكمال النقل", "Couldn’t complete the transfer"),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground
@@ -1480,6 +1480,6 @@ internal fun FailedScreen(s: TransferState.Failed, onBack: () -> Unit) {
             onClick = onBack,
             modifier = Modifier.fillMaxWidth().height(50.dp),
             shape = RoundedCornerShape(16.dp)
-        ) { Text("حاول مرة أخرى") }
+        ) { Text(tr("حاول مرة أخرى", "Try again")) }
     }
 }

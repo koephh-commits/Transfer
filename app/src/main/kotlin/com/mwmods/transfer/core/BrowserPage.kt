@@ -500,4 +500,55 @@ h2{font-size:17px;margin:0 0 10px}
 </body>
 </html>
 """
+
+    /** The same page for a browser that isn't set to Arabic. */
+    val englishHtml: String by lazy { english.fold(html) { page, (arabic, text) -> page.replace(arabic, text) } }
+
+    private val english: List<Pair<String, String>> get() = listOf(
+        "<html lang=\"ar\" dir=\"rtl\">" to "<html lang=\"en\" dir=\"ltr\">",
+        "<title>نقل سريع</title>" to "<title>Transfer</title>",
+        "<h1>نقل سريع</h1>" to "<h1>Transfer</h1>",
+        "مشاركة الملفات مع هذا الجهاز" to "Share files with this device",
+        ">جارٍ التحميل…<" to ">Loading…<",
+        "يلزم تفعيل JavaScript في المتصفح لاستخدام هذه الصفحة." to "Enable JavaScript in your browser to use this page.",
+        "<b id=\"hTitle\">جارٍ النقل</b>" to "<b id=\"hTitle\">Transferring</b>",
+        "<h2>ملفات جاهزة للاستلام</h2>" to "<h2>Files ready to receive</h2>",
+        "for=\"selAll\" id=\"selInfo\">تحديد الكل<" to "for=\"selAll\" id=\"selInfo\">Select all<",
+        ">استلام المحدد<" to ">Receive selected<",
+        "<h2>إرسال ملفات إلى هذا الجهاز</h2>" to "<h2>Send files to this device</h2>",
+        "اضغط لاختيار الملفات أو اسحبها إلى هنا" to "Tap to choose files or drag them here",
+        "هذه الصفحة غير مشفّرة، استخدمها على شبكة تثق بها فقط." to "This page is not encrypted, use it only on a network you trust.",
+        "return sec + ' ثانية';" to "return sec + ' s';",
+        "return Math.round(sec / 60) + ' دقيقة';" to "return Math.round(sec / 60) + ' min';",
+        "+ ' ساعة و' + Math.round((sec % 3600) / 60) + ' دقيقة';" to "+ ' h ' + Math.round((sec % 3600) / 60) + ' min';",
+        "'جارٍ الاتصال بالجهاز…'" to "'Connecting to the device…'",
+        "'تعذّر الاتصال، أعد تحميل الصفحة.'" to "'Couldn’t connect, reload the page.'",
+        "'بانتظار موافقة صاحب الجهاز… اطلب منه الضغط على «سماح»'" to "'Waiting for the owner’s approval… ask them to tap “Allow”'",
+        "'تعذّر الوصول إلى الجهاز، تأكد أنك على نفس الشبكة.'" to "'Couldn’t reach the device, make sure you are on the same network.'",
+        "'انتهت الجلسة، أعد تحميل الصفحة.'" to "'Session expired, reload the page.'",
+        "'رفض صاحب الجهاز الاتصال.'" to "'The owner declined the connection.'",
+        "'انقطع الاتصال بالجهاز.'" to "'Lost connection to the device.'",
+        "'تم الاتصال ✓'" to "'Connected ✓'",
+        "'قطع صاحب الجهاز الاتصال.'" to "'The owner ended the connection.'",
+        "'btn sec', 'تحميل')" to "'btn sec', 'Download')",
+        "' ملف محدد · '" to "' files selected · '",
+        "'لم تحدد أي ملف'" to "'No files selected'",
+        "'لا توجد ملفات للاستلام'" to "'No files to receive'",
+        "' · ✓ تم الاستلام'" to "' · ✓ Received'",
+        "' · بانتظار بدء التحميل في المتصفح…'" to "' · waiting for the browser to start the download…'",
+        "' · توقف عند '" to "' · stopped at '",
+        "'إعادة' : 'تحميل'" to "'Retry' : 'Download'",
+        "u.x.title = 'إلغاء';" to "u.x.title = 'Cancel';",
+        "'الملف كبير جداً'" to "'File is too large'",
+        "'لم يعد الإرسال مسموحاً'" to "'Sending is no longer allowed'",
+        "'تعذّر الإرسال'" to "'Couldn’t send'",
+        "u.reason = 'انقطع الاتصال';" to "u.reason = 'Connection lost';",
+        "'هل أنت متأكد من إلغاء هذا الملف؟'" to "'Are you sure you want to cancel this file?'",
+        "' · في الانتظار'" to "' · queued'",
+        "' · ✓ تم الإرسال'" to "' · ✓ Sent'",
+        "' · أُلغي'" to "' · Cancelled'",
+        "busy ? 'جارٍ النقل' : (bad ? 'انتهى وبعض الملفات لم تكتمل' : 'اكتمل النقل ✓')" to "busy ? 'Transferring' : (bad ? 'Finished, some files are incomplete' : 'Transfer complete ✓')",
+        "finished + ' من ' + items + ' ملف'" to "finished + ' of ' + items + ' files'",
+        "'/ث' + LRM + ' · المتبقي '" to "'/s' + LRM + ' · remaining '"
+    )
 }

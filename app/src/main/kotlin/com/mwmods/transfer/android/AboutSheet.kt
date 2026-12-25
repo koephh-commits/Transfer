@@ -66,13 +66,13 @@ import com.mwmods.transfer.R
 private const val DEVELOPER_MONOGRAM = "MW"
 private const val DEVELOPER_NAME = "MØ⁷ÆmĒd WĀrd"
 private const val DEVELOPER_HANDLE = "MWMods"
-private const val DEVELOPER_BIO = "شغوف بتطوير تطبيقات الويب والأندرويد، وأبني أدوات عملية بسيطة تحل مشاكل حقيقية."
+private val DEVELOPER_BIO: String get() = tr("شغوف بتطوير تطبيقات الويب والأندرويد، وأبني أدوات عملية بسيطة تحل مشاكل حقيقية.", "I enjoy building web and Android apps, and I make simple, practical tools that solve real problems.")
 private const val DEVELOPER_WHATSAPP_USERNAME = "@Mohamed_ward505"
 
 /** The round info button on the home header, next to the theme button and drawn like it. */
 @Composable
 internal fun AboutButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val label = "حول البرنامج"
+    val label = tr("حول البرنامج", "About")
     Surface(
         modifier = modifier
             .size(42.dp)
@@ -107,7 +107,7 @@ internal fun AboutSheet(onDismiss: () -> Unit) {
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         // the sheet is its own window and may not inherit the forced RTL of the main content, so say it again here
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        CompositionLocalProvider(LocalLayoutDirection provides appDirection) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -168,7 +168,7 @@ internal fun AboutSheet(onDismiss: () -> Unit) {
                 if (!versionName.isNullOrBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "الإصدار $versionName",
+                        tr("الإصدار $versionName", "Version $versionName"),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -200,7 +200,7 @@ internal fun AboutSheet(onDismiss: () -> Unit) {
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "واتساب",
+                            tr("واتساب", "WhatsApp"),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -227,7 +227,7 @@ internal fun AboutSheet(onDismiss: () -> Unit) {
                 // --- Copyright ---
                 Spacer(Modifier.height(24.dp))
                 Text(
-                    "© $year MWMods — برنامج حر (GPL-3.0)",
+                    tr("© $year MWMods — برنامج حر (GPL-3.0)", "© $year MWMods — Free software (GPL-3.0)"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -242,6 +242,6 @@ private fun openWhatsapp(context: Context, rawUsername: String) {
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/${Uri.encode(username)}")))
     } catch (_: Exception) {
-        Toast.makeText(context, "تعذّر فتح واتساب", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, tr("تعذّر فتح واتساب", "Couldn’t open WhatsApp"), Toast.LENGTH_SHORT).show()
     }
 }

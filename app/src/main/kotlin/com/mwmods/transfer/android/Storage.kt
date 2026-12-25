@@ -311,9 +311,11 @@ class AndroidDestinationResolver(
     companion object {
         /** The app's own folder inside Downloads: the app name (strings.xml), cleaned for use as a folder name. */
         fun folderName(context: Context): String {
-            val label = runCatching { context.applicationInfo.loadLabel(context.packageManager).toString() }.getOrDefault("")
-            val clean = label.replace(Regex("[\\\\/:*?\"<>|\\u0000]"), " ").trim().trimEnd('.', ' ').take(60)
-            return clean.ifEmpty { "Transfer" }
+            // Keep using the folder that already exists, so switching the phone language never hides received files.
+            @Suppress("DEPRECATION")
+            val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            return listOf("نقل سريع", "Transfer").firstOrNull { File(downloads, it).isDirectory }
+                ?: tr("نقل سريع", "Transfer")
         }
     }
 }

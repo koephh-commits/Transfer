@@ -56,22 +56,22 @@ internal fun InterruptedScreen(s: TransferState.Interrupted) {
 
     val seconds = if (s.nextTryAtMs > 0L) ((s.nextTryAtMs - now + 999) / 1000).coerceAtLeast(0) else 0L
     val title = when (s.kind) {
-        InterruptKind.PEER_LOST -> "فُقد الاتصال بالجهاز الآخر"
-        InterruptKind.MANUAL -> "تعذّر إكمال النقل"
-        InterruptKind.AUTO -> "انقطع النقل"
+        InterruptKind.PEER_LOST -> tr("فُقد الاتصال بالجهاز الآخر", "Lost connection to the other device")
+        InterruptKind.MANUAL -> tr("تعذّر إكمال النقل", "Couldn’t complete the transfer")
+        InterruptKind.AUTO -> tr("انقطع النقل", "Transfer interrupted")
     }
     val detail = when (s.kind) {
         InterruptKind.PEER_LOST ->
-            "تأكد أن الواي فاي يعمل وأن الجهازين قريبان من بعضهما. التطبيق يبحث عن الجهاز الآخر، وسيُكمل النقل " +
-                "تلقائياً من حيث توقف."
+            tr("تأكد أن الواي فاي يعمل وأن الجهازين قريبان من بعضهما. التطبيق يبحث عن الجهاز الآخر، وسيُكمل النقل ", "Make sure Wi-Fi is on and the two devices are close. The app is looking for the other device and will ") +
+                tr("تلقائياً من حيث توقف.", "resume automatically where it stopped.")
         InterruptKind.MANUAL ->
-            "ما وصل حتى الآن محفوظ. اضغط «إعادة المحاولة» ليُكمل من حيث توقف."
+            tr("ما وصل حتى الآن محفوظ. اضغط «إعادة المحاولة» ليُكمل من حيث توقف.", "Everything received so far is saved. Tap “Retry” to resume where it stopped.")
         InterruptKind.AUTO ->
             if (s.nextTryAtMs > 0L) {
-                val tries = if (s.maxAttempts > 0) " (المحاولة ${s.attempt} من ${s.maxAttempts})" else ""
-                "ستُعاد المحاولة تلقائياً خلال $seconds ثانية$tries"
+                val tries = if (s.maxAttempts > 0) tr(" (المحاولة ${s.attempt} من ${s.maxAttempts})", " (attempt ${s.attempt} of ${s.maxAttempts})") else ""
+                tr("ستُعاد المحاولة تلقائياً خلال $seconds ثانية$tries", "Retrying automatically in $seconds s$tries")
             } else {
-                "جارٍ إعادة المحاولة…"
+                tr("جارٍ إعادة المحاولة…", "Retrying…")
             }
     }
     val fraction = if (s.totalBytes > 0) (s.doneBytes.toFloat() / s.totalBytes).coerceIn(0f, 1f) else 0f
@@ -101,7 +101,7 @@ internal fun InterruptedScreen(s: TransferState.Interrupted) {
         if (s.reason.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
             Text(
-                "السبب: " + s.reason,
+                tr("السبب: ", "Reason: ") + s.reason,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -121,8 +121,8 @@ internal fun InterruptedScreen(s: TransferState.Interrupted) {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "وصل " + Formatter.formatFileSize(context, s.doneBytes) + " من " +
-                    Formatter.formatFileSize(context, s.totalBytes) + " — يُكمل من هنا",
+                tr("وصل ", "Received ") + Formatter.formatFileSize(context, s.doneBytes) + tr(" من ", " of ") +
+                    Formatter.formatFileSize(context, s.totalBytes) + tr(" — يُكمل من هنا", " — resumes from here"),
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center
             )
@@ -141,7 +141,7 @@ internal fun InterruptedScreen(s: TransferState.Interrupted) {
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Text(
-                    if (s.kind == InterruptKind.MANUAL) "إعادة المحاولة" else "إعادة المحاولة الآن",
+                    if (s.kind == InterruptKind.MANUAL) tr("إعادة المحاولة", "Retry") else tr("إعادة المحاولة الآن", "Retry now"),
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -152,7 +152,7 @@ internal fun InterruptedScreen(s: TransferState.Interrupted) {
             modifier = Modifier.fillMaxWidth().height(48.dp),
             shape = RoundedCornerShape(16.dp)
         ) {
-            Text("إلغاء العملية")
+            Text(tr("إلغاء العملية", "Cancel transfer"))
         }
     }
 }

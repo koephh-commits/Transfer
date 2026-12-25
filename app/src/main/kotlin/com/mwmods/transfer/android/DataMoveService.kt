@@ -61,7 +61,7 @@ class DataMoveService : Service() {
             } catch (e: Throwable) {
                 DataMover.haltAll(applicationContext)
                 DataMover.publish(null)
-                DataMover.report("تعذّر نقل البيانات: " + (e.message ?: "خطأ غير معروف"))
+                DataMover.report(tr("تعذّر نقل البيانات: ", "Couldn’t move data: ") + (e.message ?: tr("خطأ غير معروف", "Unknown error")))
             } finally {
                 releaseLock()
                 leaveForeground()
@@ -119,10 +119,10 @@ class DataMoveService : Service() {
         DataMover.publish(null)
         when {
             failed.isNotEmpty() -> DataMover.report(
-                "تعذّر نقل بيانات: " + failed.distinct().joinToString("، ") + ". " + DataTarget.failureHint()
+                tr("تعذّر نقل بيانات: ", "Couldn’t move data for: ") + failed.distinct().joinToString(tr("، ", ", ")) + ". " + DataTarget.failureHint()
             )
-            stopped -> DataMover.report("تم إيقاف النقل، ما لم يُنقل بعد ينتظر زر «متابعة»")
-            moved.isNotEmpty() -> DataMover.report("تم نقل بيانات: " + moved.distinct().joinToString("، "))
+            stopped -> DataMover.report(tr("تم إيقاف النقل، ما لم يُنقل بعد ينتظر زر «متابعة»", "Move stopped, whatever is left waits for the “Continue” button"))
+            moved.isNotEmpty() -> DataMover.report(tr("تم نقل بيانات: ", "Data moved for: ") + moved.distinct().joinToString(tr("، ", ", ")))
         }
     }
 
@@ -133,7 +133,7 @@ class DataMoveService : Service() {
 
     private fun enterForeground() {
         ensureChannel()
-        val notification = buildNotification("جارٍ التحضير…", -1)
+        val notification = buildNotification(tr("جارٍ التحضير…", "Preparing…"), -1)
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -150,14 +150,14 @@ class DataMoveService : Service() {
         if (Build.VERSION.SDK_INT >= 26) {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "نقل بيانات الألعاب", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, tr("نقل بيانات الألعاب", "Moving game data"), NotificationManager.IMPORTANCE_LOW)
             )
         }
     }
 
     private fun updateNotification(label: String, percent: Int) {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(NOTIFICATION_ID, buildNotification("نقل بيانات «" + label + "»", percent))
+        manager.notify(NOTIFICATION_ID, buildNotification(tr("نقل بيانات «", "Moving data for “") + label + tr("»", "”"), percent))
     }
 
     private fun immutableFlags(): Int =
@@ -172,12 +172,12 @@ class DataMoveService : Service() {
         )
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("نقل بيانات الألعاب")
+            .setContentTitle(tr("نقل بيانات الألعاب", "Moving game data"))
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
-            .addAction(0, "إيقاف", cancel)
+            .addAction(0, tr("إيقاف", "Stop"), cancel)
         if (percent >= 0) builder.setProgress(100, percent, false) else builder.setProgress(0, 0, true)
         return builder.build()
     }

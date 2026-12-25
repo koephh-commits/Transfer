@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
             }
             AppTheme(dark) {
                 CompositionLocalProvider(
-                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    LocalLayoutDirection provides appDirection,
                     LocalThemeControl provides control
                 ) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -422,9 +422,9 @@ internal fun kindEmoji(kind: GroupKind): String = when (kind) {
 }
 
 internal fun kindLabel(kind: GroupKind): String = when (kind) {
-    GroupKind.FILE -> "ملفات"
-    GroupKind.APP -> "تطبيق"
-    GroupKind.APP_DATA -> "بيانات تطبيق"
+    GroupKind.FILE -> tr("ملفات", "Files")
+    GroupKind.APP -> tr("تطبيق", "App")
+    GroupKind.APP_DATA -> tr("بيانات تطبيق", "App data")
     GroupKind.OBB -> "OBB"
 }
 
@@ -634,7 +634,7 @@ internal fun HomeScreen(
             val link = SessionLink.parse(text)
             when {
                 link == null ->
-                    Toast.makeText(context, "هذا ليس رمز اتصال صالحاً", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, tr("هذا ليس رمز اتصال صالحاً", "This is not a valid connection code"), Toast.LENGTH_SHORT).show()
                 link.wifi != null && !WifiHelper.isWifiOn(context) && !WifiHelper.enableSilentlyIfAllowed(context) -> {
                     pendingLink = link
                     wifiPanel.launch(WifiHelper.wifiPanelIntent())
@@ -674,7 +674,7 @@ internal fun HomeScreen(
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(
-                        "نقل سريع",
+                        tr("نقل سريع", "Transfer"),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground
@@ -688,7 +688,7 @@ internal fun HomeScreen(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            "مباشر بدون إنترنت",
+                            tr("مباشر بدون إنترنت", "Direct, no internet"),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -767,14 +767,14 @@ internal fun HomeScreen(
                     Spacer(Modifier.width(18.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "إرسال ملفات",
+                            tr("إرسال ملفات", "Send files"),
                             color = Color.White,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "تطبيقات، ألعاب مع OBB، صور ومجلدات",
+                            tr("تطبيقات، ألعاب مع OBB، صور ومجلدات", "Apps, games with OBB, photos and folders"),
                             color = Color.White.copy(alpha = 0.9f),
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -786,7 +786,7 @@ internal fun HomeScreen(
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            "إرسال 🚀",
+                            tr("إرسال 🚀", "Send 🚀"),
                             color = Color.White,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
@@ -807,7 +807,7 @@ internal fun HomeScreen(
                     scanner.launch(
                         ScanOptions()
                             .setDesiredBarcodeFormats(listOf("QR_CODE"))
-                            .setPrompt("وجّه الكاميرا نحو الرمز المعروض على جهاز المرسل")
+                            .setPrompt(tr("وجّه الكاميرا نحو الرمز المعروض على جهاز المرسل", "Point the camera at the code on the sender's phone"))
                             .setBeepEnabled(false)
                     )
                 },
@@ -848,14 +848,14 @@ internal fun HomeScreen(
                     Spacer(Modifier.width(18.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "استلام ملفات",
+                            tr("استلام ملفات", "Receive files"),
                             color = Color.White,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "امسح رمز QR للاتصال الفوري والتلقائي",
+                            tr("امسح رمز QR للاتصال الفوري والتلقائي", "Scan the QR code to connect instantly"),
                             color = Color.White.copy(alpha = 0.9f),
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -875,7 +875,7 @@ internal fun HomeScreen(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                "مسح QR",
+                                tr("مسح QR", "Scan QR"),
                                 color = Color.White,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold
@@ -892,15 +892,15 @@ internal fun HomeScreen(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             SmallAction(
                 imageVector = androidx.compose.material.icons.Icons.Default.CollectionsBookmark,
-                title = "المكتبة",
-                subtitle = "الملفات المستلمة",
+                title = tr("المكتبة", "Library"),
+                subtitle = tr("الملفات المستلمة", "Received files"),
                 modifier = Modifier.weight(1f),
                 onClick = onLibrary
             )
             SmallAction(
                 imageVector = androidx.compose.material.icons.Icons.Default.Share,
-                title = "مشاركة التطبيق",
-                subtitle = "متصفح أو بلوتوث",
+                title = tr("مشاركة التطبيق", "Share the app"),
+                subtitle = tr("متصفح أو بلوتوث", "Browser or Bluetooth"),
                 modifier = Modifier.weight(1f),
                 onClick = onShareApp
             )
@@ -947,14 +947,14 @@ internal fun HomeScreen(
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "مشاركة عبر متصفح الويب",
+                        tr("مشاركة عبر متصفح الويب", "Share through a web browser"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        "الطرف الآخر ليس لديه التطبيق؟ شارك الملفات معه فوراً",
+                        tr("الطرف الآخر ليس لديه التطبيق؟ شارك الملفات معه فوراً", "They do not have the app? Share files with them right away"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -983,7 +983,7 @@ internal fun HomeScreen(
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                "اتصال مشفّر مباشر • بدون قيود حجم • خصوصية تامة",
+                tr("اتصال مشفّر مباشر • بدون قيود حجم • خصوصية تامة", "Encrypted direct link • No size limit • Private"),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
             )
@@ -995,7 +995,7 @@ internal fun HomeScreen(
 @Composable
 internal fun ThemeToggleButton(modifier: Modifier = Modifier) {
     val theme = LocalThemeControl.current
-    val label = if (theme.isDark) "الوضع الفاتح" else "الوضع الداكن"
+    val label = if (theme.isDark) tr("الوضع الفاتح", "Light mode") else tr("الوضع الداكن", "Dark mode")
     androidx.compose.material3.Surface(
         modifier = modifier
             .size(42.dp)

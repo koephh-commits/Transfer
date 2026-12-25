@@ -120,7 +120,7 @@ internal object AppShare {
 
     /** The system share sheet (Nearby Share, messaging apps, ...). */
     fun shareWithAnyApp(context: Context, uri: Uri): Boolean = try {
-        val chooser = Intent.createChooser(sendIntent(uri), "مشاركة التطبيق")
+        val chooser = Intent.createChooser(sendIntent(uri), tr("مشاركة التطبيق", "Share the app"))
         // this app now accepts shared files too (MainActivity): do not offer it its own APK
         chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(context, MainActivity::class.java)))
         context.startActivity(chooser)
@@ -155,7 +155,7 @@ internal fun ShareAppScreen(onBack: () -> Unit) {
             val uri = runCatching { withContext(Dispatchers.IO) { AppShare.stageForSharing(context) } }.getOrNull()
             busy = false
             if (uri == null) {
-                Toast.makeText(context, "تعذّر تجهيز ملف التطبيق", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, tr("تعذّر تجهيز ملف التطبيق", "Couldn’t prepare the app file"), Toast.LENGTH_LONG).show()
             } else if (!action(uri)) {
                 Toast.makeText(context, failure, Toast.LENGTH_LONG).show()
             }
@@ -172,11 +172,11 @@ internal fun ShareAppScreen(onBack: () -> Unit) {
             androidx.compose.material3.IconButton(onClick = onBack) {
                 androidx.compose.material3.Icon(
                     imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "رجوع"
+                    contentDescription = tr("رجوع", "Back")
                 )
             }
             Spacer(Modifier.width(4.dp))
-            Text("مشاركة التطبيق", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(tr("مشاركة التطبيق", "Share the app"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(8.dp))
         androidx.compose.material3.Card(
@@ -186,14 +186,14 @@ internal fun ShareAppScreen(onBack: () -> Unit) {
         ) {
             Column(Modifier.padding(14.dp)) {
                 Text(
-                    "أرسل التطبيق نفسه لأي شخص ليس معه: يحمّله فوراً من صفحة ويب، أو تبعثه له بالبلوتوث، ثم يثبّته على هاتفه.",
+                    tr("أرسل التطبيق نفسه لأي شخص ليس معه: يحمّله فوراً من صفحة ويب، أو تبعثه له بالبلوتوث، ثم يثبّته على هاتفه.", "Send the app itself to anyone who doesn’t have it: they download it from a web page or receive it over Bluetooth, then install it."),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (shareable) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "حجم ملف التثبيت (APK): " + Formatter.formatFileSize(context, AppShare.sizeBytes(context)),
+                        tr("حجم ملف التثبيت (APK): ", "Install file (APK) size: ") + Formatter.formatFileSize(context, AppShare.sizeBytes(context)),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -211,10 +211,10 @@ internal fun ShareAppScreen(onBack: () -> Unit) {
                     .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f))
                     .padding(16.dp)
             ) {
-                Text("لا يمكن مشاركة هذا التثبيت", fontWeight = FontWeight.Bold)
+                Text(tr("لا يمكن مشاركة هذا التثبيت", "This installation can’t be shared"), fontWeight = FontWeight.Bold)
                 Text(
-                    "التطبيق مثبّت من ملفات مقسّمة، فلا يوجد منه ملف واحد قابل للتثبيت على جهاز آخر. " +
-                        "ثبّت النسخة العادية (APK واحد) لتتمكن من مشاركتها.",
+                    tr("التطبيق مثبّت من ملفات مقسّمة، فلا يوجد منه ملف واحد قابل للتثبيت على جهاز آخر. ", "The app was installed from split files, so there is no single file that can be installed on another device. ") +
+                        tr("ثبّت النسخة العادية (APK واحد) لتتمكن من مشاركتها.", "Install the regular version (single APK) to be able to share it."),
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -223,8 +223,8 @@ internal fun ShareAppScreen(onBack: () -> Unit) {
 
         BigAction(
             imageVector = Icons.Default.Language,
-            title = "عبر المتصفح",
-            subtitle = "يفتح الطرف الآخر صفحة ويب ويحمّل منها التطبيق",
+            title = tr("عبر المتصفح", "Using the browser"),
+            subtitle = tr("يفتح الطرف الآخر صفحة ويب ويحمّل منها التطبيق", "The other side opens a web page and downloads the app"),
             background = MaterialTheme.colorScheme.primary,
             content = MaterialTheme.colorScheme.onPrimary,
             onClick = { browserGate() }
@@ -233,14 +233,14 @@ internal fun ShareAppScreen(onBack: () -> Unit) {
         if (bluetoothOk) {
             BigAction(
                 imageVector = Icons.Default.Bluetooth,
-                title = "عبر البلوتوث",
-                subtitle = if (busy) "جارٍ تجهيز الملف…" else "اختر الجهاز القريب وسيصله الملف مباشرة",
+                title = tr("عبر البلوتوث", "Via Bluetooth"),
+                subtitle = if (busy) tr("جارٍ تجهيز الملف…", "Preparing the file…") else tr("اختر الجهاز القريب وسيصله الملف مباشرة", "Choose the nearby device and the file goes straight to it"),
                 background = MaterialTheme.colorScheme.secondary,
                 content = MaterialTheme.colorScheme.onSecondary,
                 onClick = {
                     stageAndShare(
                         { uri -> AppShare.sendViaBluetooth(context, uri) },
-                        "تعذّر فتح البلوتوث على هذا الجهاز"
+                        tr("تعذّر فتح البلوتوث على هذا الجهاز", "Couldn’t open Bluetooth on this device")
                     )
                 }
             )
@@ -248,14 +248,14 @@ internal fun ShareAppScreen(onBack: () -> Unit) {
         }
         TextButton(
             onClick = {
-                stageAndShare({ uri -> AppShare.shareWithAnyApp(context, uri) }, "لا يوجد تطبيق للمشاركة")
+                stageAndShare({ uri -> AppShare.shareWithAnyApp(context, uri) }, tr("لا يوجد تطبيق للمشاركة", "No app available for sharing"))
             },
             modifier = Modifier.align(Alignment.CenterHorizontally)
-        ) { Text("طرق أخرى (واتساب، المشاركة القريبة…)") }
+        ) { Text(tr("طرق أخرى (واتساب، المشاركة القريبة…)", "Other ways (WhatsApp, Nearby Share…)")) }
 
         Spacer(Modifier.height(12.dp))
         Text(
-            "بعد وصول الملف سيطلب هاتف الطرف الآخر السماح بتثبيت التطبيقات من هذا المصدر؛ يوافق مرة واحدة ثم يفتح الملف.",
+            tr("بعد وصول الملف سيطلب هاتف الطرف الآخر السماح بتثبيت التطبيقات من هذا المصدر؛ يوافق مرة واحدة ثم يفتح الملف.", "After the file arrives, the other phone will ask to allow installs from this source; they approve once, then open the file."),
             style = MaterialTheme.typography.bodySmall
         )
     }

@@ -92,13 +92,15 @@ import kotlin.math.abs
  * them. Photos, videos, documents and files are the in-app browsers (they replace the system picker), living inside
  * their tab instead of opening a screen of their own.
  */
-internal enum class SendTab(val label: String) {
-    APPS("تطبيقات"),
-    IMAGES("صور"),
-    VIDEOS("فيديو"),
-    AUDIO("موسيقى"),
-    DOCS("مستندات"),
-    FILES("ملفات")
+internal enum class SendTab(private val ar: String, private val en: String) {
+    APPS("تطبيقات", "Apps"),
+    IMAGES("صور", "Images"),
+    VIDEOS("فيديو", "Videos"),
+    AUDIO("موسيقى", "Music"),
+    DOCS("مستندات", "Documents"),
+    FILES("ملفات", "Files");
+
+    val label: String get() = tr(ar, en)
 }
 
 private fun sendTabIcon(tab: SendTab): ImageVector = when (tab) {
@@ -217,7 +219,7 @@ internal fun buildSendGroups(context: Context, selection: SendSelection, shownAp
     if (selection.paths.isNotEmpty()) {
         fileSources.addAll(PathSources.build(selection.paths, HashSet<String>(fileSources.map { it.relPath })))
     }
-    if (fileSources.isNotEmpty()) groups.add(SendGroup(nextId++, GroupKind.FILE, "ملفات", emptyMap(), fileSources))
+    if (fileSources.isNotEmpty()) groups.add(SendGroup(nextId++, GroupKind.FILE, tr("ملفات", "Files"), emptyMap(), fileSources))
     for (app in shownApps.filter { it.packageName in selection.apps }) {
         groups.add(app.toSendGroup(nextId++, context))
         for (area in DataArea.values()) {
@@ -269,7 +271,7 @@ internal fun rememberStartGate(onReady: () -> Unit): () -> Unit {
         askedLocalNetwork = true
         val hotspotStillMissing = LocalAddress.find() == null && WifiHelper.missingHotspotPermissions(context).isNotEmpty()
         if (hotspotStillMissing) {
-            Toast.makeText(context, "الإذن مطلوب لتشغيل الشبكة المؤقتة", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, tr("الإذن مطلوب لتشغيل الشبكة المؤقتة", "Permission is needed to start the temporary network"), Toast.LENGTH_LONG).show()
         } else {
             permissionsGranted = true
         }
@@ -302,17 +304,17 @@ internal fun rememberStartGate(onReady: () -> Unit): () -> Unit {
     if (showLocationDialog) {
         AlertDialog(
             onDismissRequest = { showLocationDialog = false },
-            title = { Text("تشغيل الموقع") },
+            title = { Text(tr("تشغيل الموقع", "Turn on location")) },
             text = {
-                Text("لإنشاء شبكة مؤقتة بين الجهازين يطلب أندرويد تشغيل خدمة الموقع (GPS). التطبيق لا يستخدم موقعك. شغّلها ثم ارجع واضغط من جديد.")
+                Text(tr("لإنشاء شبكة مؤقتة بين الجهازين يطلب أندرويد تشغيل خدمة الموقع (GPS). التطبيق لا يستخدم موقعك. شغّلها ثم ارجع واضغط من جديد.", "To create a temporary network between the two devices, Android requires Location (GPS) to be on. The app doesn’t use your location. Turn it on, come back and tap again."))
             },
             confirmButton = {
                 TextButton(onClick = {
                     showLocationDialog = false
                     context.startActivity(WifiHelper.locationSettingsIntent())
-                }) { Text("فتح الإعدادات") }
+                }) { Text(tr("فتح الإعدادات", "Open settings")) }
             },
-            dismissButton = { TextButton(onClick = { showLocationDialog = false }) { Text("إلغاء") } }
+            dismissButton = { TextButton(onClick = { showLocationDialog = false }) { Text(tr("إلغاء", "Cancel")) } }
         )
     }
     return attempt
@@ -370,7 +372,7 @@ internal fun PickScreen(
             if (SafAccess.persist(context, DataArea.valueOf(areaName), pkg, uri)) {
                 selection.extras = selection.extras + key
             } else {
-                Toast.makeText(context, "لم يتم اختيار المجلد الصحيح", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, tr("لم يتم اختيار المجلد الصحيح", "The correct folder wasn’t selected"), Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -384,7 +386,7 @@ internal fun PickScreen(
             if (InstallerObb.hasPermission(context)) {
                 selection.extras = selection.extras + key
             } else {
-                Toast.makeText(context, "لم يُمنح الإذن، لن تُرسل ملفات OBB", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, tr("لم يُمنح الإذن، لن تُرسل ملفات OBB", "Permission not granted, OBB files won’t be sent"), Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -397,7 +399,7 @@ internal fun PickScreen(
                 pendingPermissionExtra = key
                 Toast.makeText(
                     context,
-                    "فعّل «السماح من هذا المصدر» ثم ارجع إلى التطبيق لإرسال OBB",
+                    tr("فعّل «السماح من هذا المصدر» ثم ارجع إلى التطبيق لإرسال OBB", "Enable “Allow from this source”, then return to the app to send OBB"),
                     Toast.LENGTH_LONG
                 ).show()
                 try {
@@ -410,7 +412,7 @@ internal fun PickScreen(
                 selection.extras = selection.extras + key
             else -> {
                 pendingExtra = key
-                Toast.makeText(context, "اختر مجلد «${app.label}» ثم اضغط «استخدام هذا المجلد»", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, tr("اختر مجلد «${app.label}» ثم اضغط «استخدام هذا المجلد»", "Choose the “${app.label}” folder, then tap “Use this folder”"), Toast.LENGTH_LONG).show()
                 grantLauncher.launch(SafAccess.grantIntent(area, app.packageName))
             }
         }
@@ -423,11 +425,11 @@ internal fun PickScreen(
                 val sources = withContext(Dispatchers.IO) { buildBrowserSources(context, selection, shownApps) }
                 starting = false
                 if (sources.isEmpty()) {
-                    Toast.makeText(context, "تعذّر قراءة العناصر المختارة", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, tr("تعذّر قراءة العناصر المختارة", "Couldn’t read the selected items"), Toast.LENGTH_SHORT).show()
                 } else if (addMode) {
                     // the page is already running: just offer these files too
                     TransferSession.addBrowserFiles(sources)
-                    Toast.makeText(context, "أُضيفت الملفات وستظهر في صفحة المتصفح", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, tr("أُضيفت الملفات وستظهر في صفحة المتصفح", "Files added, they will appear on the browser page"), Toast.LENGTH_SHORT).show()
                     onBack()
                 } else {
                     TransferSession.pendingBrowserFiles = sources
@@ -445,12 +447,12 @@ internal fun PickScreen(
                     // next start of the app
                     Toast.makeText(
                         context,
-                        "تعذّرت قراءة بعض ملفات OBB أو البيانات. إن منحت الإذن للتو فأغلق التطبيق تماماً وافتحه من جديد",
+                        tr("تعذّرت قراءة بعض ملفات OBB أو البيانات. إن منحت الإذن للتو فأغلق التطبيق تماماً وافتحه من جديد", "Couldn’t read some OBB or data files. If you just granted permission, close the app completely and open it again"),
                         Toast.LENGTH_LONG
                     ).show()
                 }
                 if (groups.isEmpty()) {
-                    Toast.makeText(context, "تعذّر قراءة العناصر المختارة", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, tr("تعذّر قراءة العناصر المختارة", "Couldn’t read the selected items"), Toast.LENGTH_SHORT).show()
                 } else if (addMode) {
                     // already connected: the batch is queued; it starts now, or right after the transfer in progress
                     val busy = TransferSession.state.value is TransferState.Running
@@ -458,7 +460,7 @@ internal fun PickScreen(
                     selection.clear()
                     Toast.makeText(
                         context,
-                        if (busy) "أُضيفت إلى قائمة الانتظار وستُرسل بعد انتهاء العملية الحالية" else "بانتظار قبول الجهاز الآخر…",
+                        if (busy) tr("أُضيفت إلى قائمة الانتظار وستُرسل بعد انتهاء العملية الحالية", "Added to the queue, will be sent after the current transfer") else tr("بانتظار قبول الجهاز الآخر…", "Waiting for the other device to accept…"),
                         Toast.LENGTH_SHORT
                     ).show()
                     onBack()
@@ -486,12 +488,12 @@ internal fun PickScreen(
                 androidx.compose.material3.IconButton(onClick = onBack) {
                     androidx.compose.material3.Icon(
                         imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "رجوع"
+                        contentDescription = tr("رجوع", "Back")
                     )
                 }
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    if (addMode) "إرسال ملفات إضافية" else if (browser) "مشاركة عبر المتصفح" else "اختر ما تريد إرساله",
+                    if (addMode) tr("إرسال ملفات إضافية", "Send more files") else if (browser) tr("مشاركة عبر المتصفح", "Share via browser") else tr("اختر ما تريد إرساله", "Choose what to send"),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -618,7 +620,7 @@ internal fun PickScreen(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            if (count == 0) "لم يتم تحديد عناصر" else "تم تحديد $count عنصر",
+                            if (count == 0) tr("لم يتم تحديد عناصر", "Nothing selected") else tr("تم تحديد $count عنصر", "$count items selected"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = if (count > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -628,7 +630,7 @@ internal fun PickScreen(
                                 onClick = { selection.clear() },
                                 modifier = Modifier.height(28.dp)
                             ) {
-                                Text("مسح التحديد", style = MaterialTheme.typography.labelMedium)
+                                Text(tr("مسح التحديد", "Clear selection"), style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -641,10 +643,10 @@ internal fun PickScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                if (starting) "جارٍ التحضير…"
-                                else if (addMode && browser) "إضافة ($count)"
-                                else if (browser) "مشاركة ($count)"
-                                else "إرسال الآن ($count)",
+                                if (starting) tr("جارٍ التحضير…", "Preparing…")
+                                else if (addMode && browser) tr("إضافة ($count)", "Add ($count)")
+                                else if (browser) tr("مشاركة ($count)", "Share ($count)")
+                                else tr("إرسال الآن ($count)", "Send now ($count)"),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -691,7 +693,7 @@ private fun AppsTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 4.dp),
-            placeholder = { Text("بحث عن تطبيق بالاسم…", style = MaterialTheme.typography.bodyMedium) },
+            placeholder = { Text(tr("بحث عن تطبيق بالاسم…", "Search apps by name…"), style = MaterialTheme.typography.bodyMedium) },
             leadingIcon = {
                 androidx.compose.material3.Icon(
                     imageVector = androidx.compose.material.icons.Icons.Default.Search,
@@ -704,7 +706,7 @@ private fun AppsTab(
                     androidx.compose.material3.IconButton(onClick = { searchQuery = "" }) {
                         androidx.compose.material3.Icon(
                             imageVector = androidx.compose.material.icons.Icons.Default.Clear,
-                            contentDescription = "مسح"
+                            contentDescription = tr("مسح", "Clear")
                         )
                     }
                 }
@@ -722,10 +724,10 @@ private fun AppsTab(
         ) {
             Switch(checked = includeSystem, onCheckedChange = onIncludeSystem)
             Spacer(Modifier.width(10.dp))
-            Text("إظهار تطبيقات النظام", style = MaterialTheme.typography.bodySmall)
+            Text(tr("إظهار تطبيقات النظام", "Show system apps"), style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.weight(1f))
             Text(
-                "${filteredApps.size} تطبيق",
+                tr("${filteredApps.size} تطبيق", "${filteredApps.size} apps"),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -741,7 +743,7 @@ private fun AppsTab(
                     .padding(8.dp)
             ) {
                 Text(
-                    "التطبيقات المقسّمة (Split APKs) لا تظهر لأن المتصفح لا يستطيع تثبيتها.",
+                    tr("التطبيقات المقسّمة (Split APKs) لا تظهر لأن المتصفح لا يستطيع تثبيتها.", "Split APK apps are hidden because the browser can’t install them."),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

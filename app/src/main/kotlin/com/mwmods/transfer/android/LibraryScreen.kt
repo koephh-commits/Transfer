@@ -120,14 +120,16 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.abs
 
-internal enum class LibraryUiTab(val label: String) {
-    ALL("الكل"),
-    APPS("تطبيقات"),
-    VIDEOS("فيديو"),
-    AUDIO("صوت"),
-    IMAGES("صور"),
-    DOCS("مستندات"),
-    FILES("ملفات")
+internal enum class LibraryUiTab(private val ar: String, private val en: String) {
+    ALL("الكل", "All"),
+    APPS("تطبيقات", "Apps"),
+    VIDEOS("فيديو", "Videos"),
+    AUDIO("صوت", "Audio"),
+    IMAGES("صور", "Images"),
+    DOCS("مستندات", "Documents"),
+    FILES("ملفات", "Files");
+
+    val label: String get() = tr(ar, en)
 }
 
 private fun tabVectorIcon(tab: LibraryUiTab): ImageVector = when (tab) {
@@ -195,27 +197,27 @@ private fun searchFolder(index: com.mwmods.transfer.core.LibraryIndex, folder: S
 private fun summaryOf(context: android.content.Context, index: com.mwmods.transfer.core.LibraryIndex, entries: List<LibraryEntry>): String {
     val folders = entries.count { it.isFolder }
     val files = index.expand(entries)
-    val start = if (folders > 0) "$folders مجلد • " else ""
-    return start + "${files.size} ملف • " + Formatter.formatFileSize(context, files.sumOf { it.size })
+    val start = if (folders > 0) tr("$folders مجلد • ", "$folders folders • ") else ""
+    return start + tr("${files.size} ملف • ", "${files.size} files • ") + Formatter.formatFileSize(context, files.sumOf { it.size })
 }
 
 private fun groupedEntries(index: com.mwmods.transfer.core.LibraryIndex): List<Triple<String, ImageVector, List<LibraryEntry>>> {
     val list = ArrayList<Triple<String, ImageVector, List<LibraryEntry>>>()
     val folders = index.folders()
-    if (folders.isNotEmpty()) list.add(Triple("مجلدات", Icons.Default.Folder, folders))
+    if (folders.isNotEmpty()) list.add(Triple(tr("مجلدات", "Folders"), Icons.Default.Folder, folders))
     val all = index.files()
     val apps = all.filter { it.category == ReceiveCategory.APPS }
-    if (apps.isNotEmpty()) list.add(Triple("تطبيقات", Icons.Default.Android, apps))
+    if (apps.isNotEmpty()) list.add(Triple(tr("تطبيقات", "Apps"), Icons.Default.Android, apps))
     val videos = all.filter { it.category == ReceiveCategory.VIDEOS }
-    if (videos.isNotEmpty()) list.add(Triple("فيديو", Icons.Default.Movie, videos))
+    if (videos.isNotEmpty()) list.add(Triple(tr("فيديو", "Videos"), Icons.Default.Movie, videos))
     val audio = all.filter { it.category == ReceiveCategory.AUDIO }
-    if (audio.isNotEmpty()) list.add(Triple("صوت", Icons.Default.MusicNote, audio))
+    if (audio.isNotEmpty()) list.add(Triple(tr("صوت", "Audio"), Icons.Default.MusicNote, audio))
     val images = all.filter { it.category == ReceiveCategory.IMAGES }
-    if (images.isNotEmpty()) list.add(Triple("صور", Icons.Default.Image, images))
+    if (images.isNotEmpty()) list.add(Triple(tr("صور", "Images"), Icons.Default.Image, images))
     val docs = all.filter { DocTypes.isDocument(it.name) }
-    if (docs.isNotEmpty()) list.add(Triple("مستندات", Icons.Default.Description, docs))
+    if (docs.isNotEmpty()) list.add(Triple(tr("مستندات", "Documents"), Icons.Default.Description, docs))
     val files = all.filter { it.category == ReceiveCategory.FILES && !DocTypes.isDocument(it.name) }
-    if (files.isNotEmpty()) list.add(Triple("ملفات أخرى", Icons.Default.InsertDriveFile, files))
+    if (files.isNotEmpty()) list.add(Triple(tr("ملفات أخرى", "Other files"), Icons.Default.InsertDriveFile, files))
     return list
 }
 
@@ -319,7 +321,7 @@ internal fun LibraryScreen(onBack: () -> Unit) {
     fun shareEntries(entries: List<LibraryEntry>) {
         val items = loaded?.itemsOf(entries).orEmpty()
         if (items.isEmpty()) {
-            Toast.makeText(context, "المجلد فارغ", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, tr("المجلد فارغ", "Folder is empty"), Toast.LENGTH_SHORT).show()
         } else {
             LibraryActions.shareMany(context, items)
         }
@@ -418,11 +420,11 @@ internal fun LibraryScreen(onBack: () -> Unit) {
                 onValueChange = { query = it },
                 singleLine = true,
                 shape = RoundedCornerShape(28.dp),
-                placeholder = { Text("بحث باسم الملف") },
+                placeholder = { Text(tr("بحث باسم الملف", "Search by file name")) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
-                        contentDescription = "بحث",
+                        contentDescription = tr("بحث", "Search"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
@@ -432,7 +434,7 @@ internal fun LibraryScreen(onBack: () -> Unit) {
                         IconButton(onClick = { query = "" }) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "مسح النص",
+                                contentDescription = tr("مسح النص", "Clear text"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -461,13 +463,13 @@ internal fun LibraryScreen(onBack: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    "اسمح للتطبيق بالوصول إلى التخزين ليعرض الملفات المستلمة",
+                    tr("اسمح للتطبيق بالوصول إلى التخزين ليعرض الملفات المستلمة", "Allow storage access so the app can show received files"),
                     textAlign = TextAlign.Center
                 )
                 Button(
                     onClick = { permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) },
                     modifier = Modifier.padding(top = 16.dp)
-                ) { Text("السماح") }
+                ) { Text(tr("السماح", "Allow")) }
             }
             else -> {
                 val libraryIndex = loaded.index
@@ -497,7 +499,7 @@ internal fun LibraryScreen(onBack: () -> Unit) {
                     if (rows.isEmpty()) {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             Text(
-                                if (query.isNotBlank()) "لا توجد نتائج لهذا البحث" else "المجلد فارغ",
+                                if (query.isNotBlank()) tr("لا توجد نتائج لهذا البحث", "No results for this search") else tr("المجلد فارغ", "Folder is empty"),
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(24.dp)
                             )
@@ -579,11 +581,11 @@ internal fun LibraryScreen(onBack: () -> Unit) {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text(
                                         if (libraryIndex.all.isEmpty() && libraryIndex.allFolders.isEmpty()) {
-                                            "لم تستلم أي ملفات بعد.\nكل ما تستلمه سيظهر هنا مرتبًا حسب النوع."
+                                            tr("لم تستلم أي ملفات بعد.\nكل ما تستلمه سيظهر هنا مرتبًا حسب النوع.", "You haven’t received any files yet.\nEverything you receive appears here, sorted by type.")
                                         } else if (query.isNotBlank()) {
-                                            "لا توجد نتائج لهذا البحث"
+                                            tr("لا توجد نتائج لهذا البحث", "No results for this search")
                                         } else {
-                                            "لا توجد ملفات في هذا القسم"
+                                            tr("لا توجد ملفات في هذا القسم", "No files in this section")
                                         },
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.padding(24.dp)
@@ -652,7 +654,7 @@ internal fun LibraryScreen(onBack: () -> Unit) {
                     OutlinedButton(
                         onClick = { shareEntries(selection.entries()) },
                         modifier = Modifier.weight(1f)
-                    ) { Text("مشاركة (" + selection.count + ")") }
+                    ) { Text(tr("مشاركة (", "Share (") + selection.count + ")") }
                     Button(
                         onClick = { deleting = selection.entries() },
                         modifier = Modifier.weight(1f),
@@ -660,7 +662,7 @@ internal fun LibraryScreen(onBack: () -> Unit) {
                             containerColor = MaterialTheme.colorScheme.error,
                             contentColor = MaterialTheme.colorScheme.onError
                         )
-                    ) { Text("حذف (" + selection.count + ")") }
+                    ) { Text(tr("حذف (", "Delete (") + selection.count + ")") }
                 }
             }
         }
@@ -676,21 +678,21 @@ internal fun LibraryScreen(onBack: () -> Unit) {
             title = {
                 Text(
                     when {
-                        single == null -> "حذف العناصر المحددة؟"
-                        single.isFolder -> "حذف المجلد؟"
-                        else -> "حذف الملف؟"
+                        single == null -> tr("حذف العناصر المحددة؟", "Delete selected items?")
+                        single.isFolder -> tr("حذف المجلد؟", "Delete folder?")
+                        else -> tr("حذف الملف؟", "Delete file?")
                     }
                 )
             },
             text = {
                 Text(
                     when {
-                        single != null && !single.isFolder -> "سيُحذف «" + single.name + "» من هاتفك نهائيًا."
-                        single != null && items.isEmpty() -> "سيُحذف المجلد الفارغ «" + single.name + "»."
-                        single != null -> "سيُحذف المجلد «" + single.name + "» وكل ما فيه (" + items.size + " ملف) من هاتفك نهائيًا."
+                        single != null && !single.isFolder -> tr("سيُحذف «", "“") + single.name + tr("» من هاتفك نهائيًا.", "” will be permanently deleted from your phone.")
+                        single != null && items.isEmpty() -> tr("سيُحذف المجلد الفارغ «", "The empty folder will be deleted: “") + single.name + tr("».", "”.")
+                        single != null -> tr("سيُحذف المجلد «", "The folder “") + single.name + tr("» وكل ما فيه (", "” and everything in it (") + items.size + tr(" ملف) من هاتفك نهائيًا.", " files) will be permanently deleted from your phone.")
                         folderPaths.isNotEmpty() ->
-                            "ستُحذف العناصر المحددة مع كل ما في المجلدات (" + items.size + " ملف) من هاتفك نهائيًا."
-                        else -> "سيُحذف " + items.size + " ملف من هاتفك نهائيًا ولا يمكن استرجاعها."
+                            tr("ستُحذف العناصر المحددة مع كل ما في المجلدات (", "The selected items and everything inside the folders will be deleted (") + items.size + tr(" ملف) من هاتفك نهائيًا.", " files) will be permanently deleted from your phone.")
+                        else -> tr("سيُحذف ", "This will permanently delete ") + items.size + tr(" ملف من هاتفك نهائيًا ولا يمكن استرجاعها.", " files from your phone. This can’t be undone.")
                     }
                 )
             },
@@ -717,14 +719,14 @@ internal fun LibraryScreen(onBack: () -> Unit) {
                                     deleteRun = null
                                     // files the user said no to count as neither: then there is nothing to report
                                     val message = when {
-                                        total == 0 && foldersLeft == 0 -> "تم حذف المجلد"
-                                        total == 0 -> "تعذّر حذف المجلد"
+                                        total == 0 && foldersLeft == 0 -> tr("تم حذف المجلد", "Folder deleted")
+                                        total == 0 -> tr("تعذّر حذف المجلد", "Couldn’t delete the folder")
                                         done == 0 && failed == 0 -> null
-                                        failed == 0 && done == 1 -> "تم حذف الملف"
-                                        failed == 0 -> "تم حذف " + done + " ملف"
-                                        done == 0 && total == 1 -> "تعذّر حذف الملف"
-                                        done == 0 -> "تعذّر حذف الملفات"
-                                        else -> "حُذف " + done + " وتعذّر حذف " + failed
+                                        failed == 0 && done == 1 -> tr("تم حذف الملف", "File deleted")
+                                        failed == 0 -> tr("تم حذف ", "Deleted ") + done + tr(" ملف", " files")
+                                        done == 0 && total == 1 -> tr("تعذّر حذف الملف", "Couldn’t delete the file")
+                                        done == 0 -> tr("تعذّر حذف الملفات", "Couldn’t delete the files")
+                                        else -> tr("حُذف ", "Deleted ") + done + tr(" وتعذّر حذف ", ", couldn’t delete ") + failed
                                     }
                                     if (message != null) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                                     // some files are gone: the ticking mode has done its job
@@ -736,9 +738,9 @@ internal fun LibraryScreen(onBack: () -> Unit) {
                         deleteRun = newRun
                         newRun.start()
                     }
-                }) { Text("حذف") }
+                }) { Text(tr("حذف", "Delete")) }
             },
-            dismissButton = { TextButton(onClick = { deleting = emptyList() }) { Text("إلغاء") } }
+            dismissButton = { TextButton(onClick = { deleting = emptyList() }) { Text(tr("إلغاء", "Cancel")) } }
         )
     }
 }
@@ -764,24 +766,24 @@ private fun LibraryToolbar(
 ) {
     var menu by remember { mutableStateOf(false) }
     val title = when {
-        !selecting -> folderName ?: "المكتبة"
-        selectedCount == 0 -> "اختر ملفات"
-        else -> "$selectedCount محدد"
+        !selecting -> folderName ?: tr("المكتبة", "Library")
+        selectedCount == 0 -> tr("اختر ملفات", "Select files")
+        else -> tr("$selectedCount محدد", "$selectedCount selected")
     }
     val subtitle = when {
-        selecting -> "اضغط مطولًا لتحديد نطاق"
+        selecting -> tr("اضغط مطولًا لتحديد نطاق", "Long-press to select a range")
         folderName != null -> null   // the line under the bar counts what the folder holds
-        fileCount > 0 -> "$fileCount ملف"
+        fileCount > 0 -> tr("$fileCount ملف", "$fileCount files")
         else -> null
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (selecting) {
-            ToolbarButton("إنهاء التحديد", onClick = onNavigate) {
-                Icon(Icons.Default.Close, contentDescription = "إنهاء التحديد", modifier = Modifier.size(22.dp))
+            ToolbarButton(tr("إنهاء التحديد", "Finish selection"), onClick = onNavigate) {
+                Icon(Icons.Default.Close, contentDescription = tr("إنهاء التحديد", "Finish selection"), modifier = Modifier.size(22.dp))
             }
         } else {
-            ToolbarButton("رجوع", onClick = onNavigate) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع", modifier = Modifier.size(24.dp))
+            ToolbarButton(tr("رجوع", "Back"), onClick = onNavigate) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("رجوع", "Back"), modifier = Modifier.size(24.dp))
             }
         }
         Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
@@ -803,25 +805,25 @@ private fun LibraryToolbar(
             }
         }
         if (selecting && hasFiles) {
-            TextButton(onClick = onToggleAll) { Text(if (allSelected) "إلغاء الكل" else "الكل") }
+            TextButton(onClick = onToggleAll) { Text(if (allSelected) tr("إلغاء الكل", "Deselect all") else tr("الكل", "All")) }
         }
         if (hasFiles) {
-            ToolbarButton("بحث", highlighted = searchOpen, onClick = onToggleSearch) {
-                Icon(Icons.Default.Search, contentDescription = "بحث", modifier = Modifier.size(22.dp))
+            ToolbarButton(tr("بحث", "Search"), highlighted = searchOpen, onClick = onToggleSearch) {
+                Icon(Icons.Default.Search, contentDescription = tr("بحث", "Search"), modifier = Modifier.size(22.dp))
             }
         }
         Box {
-            ToolbarButton("المزيد", onClick = { menu = true }) {
-                Icon(Icons.Default.MoreVert, contentDescription = "المزيد", modifier = Modifier.size(24.dp))
+            ToolbarButton(tr("المزيد", "More"), onClick = { menu = true }) {
+                Icon(Icons.Default.MoreVert, contentDescription = tr("المزيد", "More"), modifier = Modifier.size(24.dp))
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (hasFiles) {
                     DropdownMenuItem(
-                        text = { Text(if (selecting) "إنهاء التحديد" else "تحديد متعدد") },
+                        text = { Text(if (selecting) tr("إنهاء التحديد", "Finish selection") else tr("تحديد متعدد", "Multi-select")) },
                         onClick = { menu = false; onToggleSelecting() }
                     )
                 }
-                DropdownMenuItem(text = { Text("تحديث") }, onClick = { menu = false; onRefresh() })
+                DropdownMenuItem(text = { Text(tr("تحديث", "Update")) }, onClick = { menu = false; onRefresh() })
             }
         }
     }
@@ -884,10 +886,10 @@ private fun LibraryRow(
         }
 
     val details = if (entry.isFolder && entry.fileCount == 0) {
-        "مجلد فارغ"
+        tr("مجلد فارغ", "Empty folder")
     } else buildString {
-        if (entry.isFolder) append(entry.fileCount).append(" ملف • ")
-        app?.versionName?.takeIf { it.isNotBlank() }?.let { append("الإصدار ").append(it).append(" • ") }
+        if (entry.isFolder) append(entry.fileCount).append(tr(" ملف • ", " files • "))
+        app?.versionName?.takeIf { it.isNotBlank() }?.let { append(tr("الإصدار ", "Version ")).append(it).append(" • ") }
         append(Formatter.formatFileSize(context, entry.size))
         if (entry.modified > 0) append(" • ").append(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(entry.modified)))
         if (entry.folder.isNotEmpty()) append(" • ").append(entry.folder)
@@ -944,7 +946,7 @@ private fun LibraryRow(
                     overflow = TextOverflow.Ellipsis
                 )
             } else if (appState is InstallState.Installed) {
-                Text("تم التثبيت بنجاح", style = MaterialTheme.typography.labelSmall, color = Color(0xFF10B981))
+                Text(tr("تم التثبيت بنجاح", "Installed successfully"), style = MaterialTheme.typography.labelSmall, color = Color(0xFF10B981))
             }
         }
         if (selecting) {
@@ -966,24 +968,24 @@ private fun LibraryRow(
                 IconButton(onClick = { menu = true }) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
-                        contentDescription = "خيارات",
+                        contentDescription = tr("خيارات", "Options"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
-                        text = { Text(if (app != null) "تثبيت" else "فتح") },
+                        text = { Text(if (app != null) tr("تثبيت", "Install") else tr("فتح", "Open")) },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(20.dp)) },
                         onClick = { menu = false; onOpen() }
                     )
                     DropdownMenuItem(
-                        text = { Text("مشاركة") },
+                        text = { Text(tr("مشاركة", "Share")) },
                         leadingIcon = { Icon(Icons.Default.Share, null, Modifier.size(20.dp)) },
                         onClick = { menu = false; onShare() }
                     )
                     DropdownMenuItem(
-                        text = { Text("حذف") },
+                        text = { Text(tr("حذف", "Delete")) },
                         leadingIcon = { Icon(Icons.Default.Delete, null, Modifier.size(20.dp)) },
                         onClick = { menu = false; onDelete() }
                     )

@@ -207,7 +207,7 @@ internal object LibraryActions {
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(item.uri, mimeOf(item.entry.name))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        launch(context, intent, "لا يوجد تطبيق يفتح هذا الملف")
+        launch(context, intent, tr("لا يوجد تطبيق يفتح هذا الملف", "No app can open this file"))
     }
 
     /**
@@ -235,7 +235,7 @@ internal object LibraryActions {
             .putExtra(Intent.EXTRA_STREAM, item.uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         send.clipData = ClipData.newRawUri("", item.uri)
-        launch(context, Intent.createChooser(send, item.entry.name), "تعذّرت المشاركة")
+        launch(context, Intent.createChooser(send, item.entry.name), tr("تعذّرت المشاركة", "Couldn’t share"))
     }
 
     /**
@@ -264,7 +264,7 @@ internal object LibraryActions {
         val clip = ClipData.newRawUri("", uris.first())
         for (uri in uris.drop(1)) clip.addItem(ClipData.Item(uri))
         send.clipData = clip
-        launch(context, Intent.createChooser(send, "مشاركة " + items.size + " ملفات"), "تعذّرت المشاركة")
+        launch(context, Intent.createChooser(send, tr("مشاركة ", "Share ") + items.size + tr(" ملفات", " files")), tr("تعذّرت المشاركة", "Couldn’t share"))
     }
 
     /**

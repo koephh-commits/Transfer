@@ -134,7 +134,7 @@ class HotspotController(context: Context) {
     @SuppressLint("MissingPermission")
     fun start(): WifiCredentials {
         if (Build.VERSION.SDK_INT < 26) {
-            throw NetworkProblem("جهازك لا يدعم تشغيل الشبكة المؤقتة تلقائياً، شغّل الهوتسبوت يدوياً", NetworkFix.HOTSPOT_SETTINGS)
+            throw NetworkProblem(tr("جهازك لا يدعم تشغيل الشبكة المؤقتة تلقائياً، شغّل الهوتسبوت يدوياً", "Your device can’t start a temporary network automatically, turn on the hotspot manually"), NetworkFix.HOTSPOT_SETTINGS)
         }
         val latch = CountDownLatch(1)
         val started = AtomicReference<WifiManager.LocalOnlyHotspotReservation?>(null)
@@ -152,21 +152,21 @@ class HotspotController(context: Context) {
                 }
             }, Handler(Looper.getMainLooper()))
         } catch (e: SecurityException) {
-            throw NetworkProblem("يحتاج التطبيق إذن الأجهزة القريبة أو الموقع لتشغيل الشبكة المؤقتة", NetworkFix.APP_SETTINGS)
+            throw NetworkProblem(tr("يحتاج التطبيق إذن الأجهزة القريبة أو الموقع لتشغيل الشبكة المؤقتة", "The app needs the Nearby devices or Location permission to start the temporary network"), NetworkFix.APP_SETTINGS)
         } catch (e: IllegalStateException) {
-            throw NetworkProblem("تعذّر تشغيل الشبكة المؤقتة الآن", NetworkFix.HOTSPOT_SETTINGS)
+            throw NetworkProblem(tr("تعذّر تشغيل الشبكة المؤقتة الآن", "Couldn’t start the temporary network right now"), NetworkFix.HOTSPOT_SETTINGS)
         }
 
         if (!latch.await(20, TimeUnit.SECONDS)) {
-            throw NetworkProblem("انتهت مهلة تشغيل الشبكة المؤقتة", NetworkFix.HOTSPOT_SETTINGS)
+            throw NetworkProblem(tr("انتهت مهلة تشغيل الشبكة المؤقتة", "Starting the temporary network timed out"), NetworkFix.HOTSPOT_SETTINGS)
         }
         val r = started.get()
-            ?: throw NetworkProblem(failure.get() ?: "تعذّر تشغيل الشبكة المؤقتة", NetworkFix.HOTSPOT_SETTINGS)
+            ?: throw NetworkProblem(failure.get() ?: tr("تعذّر تشغيل الشبكة المؤقتة", "Couldn’t start the temporary network"), NetworkFix.HOTSPOT_SETTINGS)
         reservation = r
         val credentials = credentialsOf(r)
         if (credentials == null) {
             stop()
-            throw NetworkProblem("تعذّر قراءة بيانات الشبكة المؤقتة", NetworkFix.HOTSPOT_SETTINGS)
+            throw NetworkProblem(tr("تعذّر قراءة بيانات الشبكة المؤقتة", "Couldn’t read the temporary network details"), NetworkFix.HOTSPOT_SETTINGS)
         }
         return credentials
     }
@@ -179,12 +179,12 @@ class HotspotController(context: Context) {
 
     private fun describe(reason: Int): String = when (reason) {
         WifiManager.LocalOnlyHotspotCallback.ERROR_NO_CHANNEL ->
-            "لا توجد قناة واي فاي متاحة للشبكة المؤقتة"
+            tr("لا توجد قناة واي فاي متاحة للشبكة المؤقتة", "No Wi-Fi channel is available for the temporary network")
         WifiManager.LocalOnlyHotspotCallback.ERROR_INCOMPATIBLE_MODE ->
-            "الشبكة المؤقتة لا تعمل مع وضع الجهاز الحالي (قد يكون الهوتسبوت أو وضع الطيران مفعّلاً)"
+            tr("الشبكة المؤقتة لا تعمل مع وضع الجهاز الحالي (قد يكون الهوتسبوت أو وضع الطيران مفعّلاً)", "The temporary network doesn’t work in the device’s current mode (hotspot or airplane mode may be on)")
         WifiManager.LocalOnlyHotspotCallback.ERROR_TETHERING_DISALLOWED ->
-            "الجهاز يمنع تشغيل نقطة الاتصال"
-        else -> "تعذّر تشغيل الشبكة المؤقتة"
+            tr("الجهاز يمنع تشغيل نقطة الاتصال", "This device blocks starting a hotspot")
+        else -> tr("تعذّر تشغيل الشبكة المؤقتة", "Couldn’t start the temporary network")
     }
 
     @Suppress("DEPRECATION")
@@ -222,21 +222,21 @@ class SenderNetwork(private val context: Context) {
         LocalAddress.find()?.let { return Ready(it, null) }
 
         if (Build.VERSION.SDK_INT < 26) {
-            throw NetworkProblem("شغّل الهوتسبوت أو اتصل بشبكة واي فاي ثم أعد المحاولة", NetworkFix.HOTSPOT_SETTINGS)
+            throw NetworkProblem(tr("شغّل الهوتسبوت أو اتصل بشبكة واي فاي ثم أعد المحاولة", "Turn on the hotspot or connect to a Wi-Fi network, then try again"), NetworkFix.HOTSPOT_SETTINGS)
         }
         if (WifiHelper.missingHotspotPermissions(context).isNotEmpty()) {
-            throw NetworkProblem("اسمح للتطبيق بالإذن المطلوب لتشغيل الشبكة المؤقتة", NetworkFix.APP_SETTINGS)
+            throw NetworkProblem(tr("اسمح للتطبيق بالإذن المطلوب لتشغيل الشبكة المؤقتة", "Grant the app the required permission to start the temporary network"), NetworkFix.APP_SETTINGS)
         }
         if (WifiHelper.needsLocationSwitch() && !WifiHelper.isLocationSwitchOn(context)) {
-            throw NetworkProblem("يطلب أندرويد تشغيل خدمة الموقع (GPS) لإنشاء الشبكة المؤقتة", NetworkFix.LOCATION_SETTINGS)
+            throw NetworkProblem(tr("يطلب أندرويد تشغيل خدمة الموقع (GPS) لإنشاء الشبكة المؤقتة", "Android requires Location (GPS) to be on to create the temporary network"), NetworkFix.LOCATION_SETTINGS)
         }
 
-        onStatus("جارٍ تشغيل شبكة مؤقتة…")
+        onStatus(tr("جارٍ تشغيل شبكة مؤقتة…", "Starting a temporary network…"))
         val controller = HotspotController(context)
         val credentials = controller.start()
         hotspot = controller
 
-        onStatus("انتظار جاهزية الشبكة…")
+        onStatus(tr("انتظار جاهزية الشبكة…", "Waiting for the network to be ready…"))
         val host = waitForAddress() ?: FALLBACK_HOTSPOT_IP
         return Ready(host, credentials)
     }
@@ -368,7 +368,7 @@ class WifiJoiner(context: Context) {
             config.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.WPA_PSK)
         }
         val id = wm.addNetwork(config)
-        if (id < 0) throw NetworkProblem("تعذّرت إضافة شبكة المرسل إلى هذا الجهاز")
+        if (id < 0) throw NetworkProblem(tr("تعذّرت إضافة شبكة المرسل إلى هذا الجهاز", "Couldn’t add the sender’s network to this device"))
         legacyNetworkId = id
         wm.disconnect()
         wm.enableNetwork(id, true)

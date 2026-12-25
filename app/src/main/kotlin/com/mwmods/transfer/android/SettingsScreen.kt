@@ -60,7 +60,7 @@ import com.mwmods.transfer.core.Protocol
 /** The round gear button on the home header, drawn like the About and Theme buttons next to it. */
 @Composable
 internal fun SettingsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val label = "الإعدادات"
+    val label = tr("الإعدادات", "Settings")
     Surface(
         modifier = modifier
             .size(42.dp)
@@ -89,7 +89,7 @@ internal fun AutoReceiveNote(modifier: Modifier = Modifier) {
     val on = remember { AppSettings.load(context).autoReceive }
     if (!on) return
     Text(
-        "الاستلام التلقائي مفعّل: ما يرسله الجهاز الآخر يُحفظ مباشرة (يمكن إيقافه من الإعدادات)",
+        tr("الاستلام التلقائي مفعّل: ما يرسله الجهاز الآخر يُحفظ مباشرة (يمكن إيقافه من الإعدادات)", "Auto-receive is on: what the other device sends is saved directly (you can turn it off in Settings)"),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.primary,
         textAlign = TextAlign.Center,
@@ -123,18 +123,18 @@ internal fun SettingsScreen(onBack: () -> Unit, onDiagnostics: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
+                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("رجوع", "Back"))
             }
             Spacer(Modifier.width(4.dp))
-            Text("الإعدادات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(tr("الإعدادات", "Settings"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
 
         // ------------------------------------------------------------ receiving
-        SectionTitle("الاستلام")
+        SectionTitle(tr("الاستلام", "Receiving"))
         SettingsCard {
             SwitchRow(
-                title = "الاستلام التلقائي (الاتصال الدائم)",
-                subtitle = "استلم الملفات مباشرة بدون شاشة موافقة في كل مرة",
+                title = tr("الاستلام التلقائي (الاتصال الدائم)", "Auto-receive (persistent connection)"),
+                subtitle = tr("استلم الملفات مباشرة بدون شاشة موافقة في كل مرة", "Receive files directly without an approval screen every time"),
                 checked = settings.autoReceive,
                 onChange = { on ->
                     // turning it on is a decision about who may put files on this phone: it is confirmed first
@@ -143,8 +143,8 @@ internal fun SettingsScreen(onBack: () -> Unit, onDiagnostics: () -> Unit) {
             )
             Spacer(Modifier.height(4.dp))
             SwitchRow(
-                title = "قبول التطبيقات وبيانات الألعاب تلقائياً أيضاً",
-                subtitle = "عند الإيقاف (الأكثر أماناً) تظهر لك شاشة موافقة للتطبيقات وبيانات الألعاب فقط، وتُستلم باقي الملفات تلقائياً",
+                title = tr("قبول التطبيقات وبيانات الألعاب تلقائياً أيضاً", "Also accept apps and game data automatically"),
+                subtitle = tr("عند الإيقاف (الأكثر أماناً) تظهر لك شاشة موافقة للتطبيقات وبيانات الألعاب فقط، وتُستلم باقي الملفات تلقائياً", "When off (safer), an approval screen appears only for apps and game data, and other files are received automatically"),
                 checked = settings.autoReceiveApps,
                 enabled = settings.autoReceive,
                 onChange = { update(settings.copy(autoReceiveApps = it)) }
@@ -152,54 +152,54 @@ internal fun SettingsScreen(onBack: () -> Unit, onDiagnostics: () -> Unit) {
         }
 
         TextButton(onClick = { showDetails = !showDetails }) {
-            Text(if (showDetails) "إخفاء الشرح التفصيلي" else "عرض الشرح التفصيلي للاستلام التلقائي")
+            Text(if (showDetails) tr("إخفاء الشرح التفصيلي", "Hide detailed explanation") else tr("عرض الشرح التفصيلي للاستلام التلقائي", "Show detailed explanation of auto-receive"))
         }
         if (showDetails) {
             SettingsCard {
                 Explain(
-                    "ما الذي يتغيّر؟",
-                    "في الوضع العادي، كلما أرسل لك الجهاز الآخر ملفات تظهر شاشة «عرض ملفات واردة» وتضغط «استلام الملفات». " +
-                        "عند تفعيل هذا الخيار تُقبل الملفات فوراً وتبدأ مباشرة، وترى شريط التقدّم فقط. يمكنك إلغاء العملية في أي وقت."
+                    tr("ما الذي يتغيّر؟", "What changes?"),
+                    tr("في الوضع العادي، كلما أرسل لك الجهاز الآخر ملفات تظهر شاشة «عرض ملفات واردة» وتضغط «استلام الملفات». ", "Normally, whenever the other device sends you files, the “Incoming files” screen appears and you tap “Receive files”. ") +
+                        tr("عند تفعيل هذا الخيار تُقبل الملفات فوراً وتبدأ مباشرة، وترى شريط التقدّم فقط. يمكنك إلغاء العملية في أي وقت.", "With this option on, files are accepted and start immediately, and you only see the progress bar. You can cancel at any time.")
                 )
                 Explain(
-                    "متى يعمل؟",
-                    "فقط داخل اتصال أنت بدأته بنفسك: إما أنك مسحت رمز QR الخاص بالجهاز الآخر، أو هو مسح رمزك. " +
-                        "وما دام الاتصال مفتوحاً (حتى تضغط «إنهاء الاتصال») فكل دفعة ملفات جديدة تُستلم تلقائياً، " +
-                        "سواء كنت أنت من عرض الرمز أو من مسحه."
+                    tr("متى يعمل؟", "When does it work?"),
+                    tr("فقط داخل اتصال أنت بدأته بنفسك: إما أنك مسحت رمز QR الخاص بالجهاز الآخر، أو هو مسح رمزك. ", "Only inside a connection you started yourself: either you scanned the other device’s QR code, or they scanned yours. ") +
+                        tr("وما دام الاتصال مفتوحاً (حتى تضغط «إنهاء الاتصال») فكل دفعة ملفات جديدة تُستلم تلقائياً، ", "As long as the connection is open (until you tap “End connection”), every new batch of files is received automatically, ") +
+                        tr("سواء كنت أنت من عرض الرمز أو من مسحه.", "whether you showed the code or scanned it.")
                 )
                 Explain(
-                    "أين تُحفظ الملفات؟",
-                    "في نفس أماكنها المعتادة، وتجدها دائماً في «المكتبة» داخل التطبيق."
+                    tr("أين تُحفظ الملفات؟", "Where are files saved?"),
+                    tr("في نفس أماكنها المعتادة، وتجدها دائماً في «المكتبة» داخل التطبيق.", "In their usual places, and you can always find them in the “Library” inside the app.")
                 )
                 Explain(
-                    "ما الذي لا يُستلم تلقائياً؟",
-                    "• التطبيقات (APK) وبيانات الألعاب (OBB وبيانات التطبيق): تظهر لك شاشة موافقة خاصة بها فقط، لأنها تغيّر " +
-                        "تطبيقات هاتفك. فعّل الخيار الثاني إن أردت استلامها تلقائياً أيضاً. وفي كل الأحوال لا يُثبَّت أي تطبيق " +
-                        "إلا بضغطك على «تثبيت» وموافقة نظام أندرويد.\n" +
-                        "• إذا كانت المساحة الفارغة على هاتفك لا تكفي لما يُرسَل (مع ترك 150 ميجابايت فارغة) تظهر الشاشة " +
-                        "العادية لتقرّر بنفسك.\n" +
-                        "• ما لا تدعمه نسخة أندرويد عندك (مثل بيانات التطبيق على أندرويد 13 وما فوق) لا يُستلم."
+                    tr("ما الذي لا يُستلم تلقائياً؟", "What is not received automatically?"),
+                    tr("• التطبيقات (APK) وبيانات الألعاب (OBB وبيانات التطبيق): تظهر لك شاشة موافقة خاصة بها فقط، لأنها تغيّر ", "• Apps (APK) and game data (OBB and app data): they still get their own approval screen, because they change ") +
+                        tr("تطبيقات هاتفك. فعّل الخيار الثاني إن أردت استلامها تلقائياً أيضاً. وفي كل الأحوال لا يُثبَّت أي تطبيق ", "the apps on your phone. Turn on the second option if you want them received automatically too. In all cases no app is installed ") +
+                        tr("إلا بضغطك على «تثبيت» وموافقة نظام أندرويد.\n", "unless you tap “Install” and Android approves.\n") +
+                        tr("• إذا كانت المساحة الفارغة على هاتفك لا تكفي لما يُرسَل (مع ترك 150 ميجابايت فارغة) تظهر الشاشة ", "• If free space on your phone isn’t enough for what is being sent (keeping 150 MB free), the normal ") +
+                        tr("العادية لتقرّر بنفسك.\n", "screen appears so you can decide.\n") +
+                        tr("• ما لا تدعمه نسخة أندرويد عندك (مثل بيانات التطبيق على أندرويد 13 وما فوق) لا يُستلم.", "• What your Android version doesn’t support (such as app data on Android 13 and above) isn’t received.")
                 )
                 Explain(
-                    "الأمان",
-                    "الاتصال محمي برمز سري داخل QR وبتشفير كامل، ولا يستطيع أحد الاتصال بهاتفك بدونه. لكن من يملك الرمز " +
-                        "(مثلاً إذا صوّره أحد وأنت تعرضه في مكان عام) يستطيع إرسال ملفات إلى هاتفك بدون موافقتك ما دام الاتصال " +
-                        "مفتوحاً. لذلك: اعرض الرمز لمن تثق به فقط، وأنهِ الاتصال حين تنتهي، وأوقف هذا الخيار في الأماكن العامة."
+                    tr("الأمان", "Security"),
+                    tr("الاتصال محمي برمز سري داخل QR وبتشفير كامل، ولا يستطيع أحد الاتصال بهاتفك بدونه. لكن من يملك الرمز ", "The connection is protected by a secret key inside the QR code and fully encrypted, and no one can connect to your phone without it. But whoever has the code ") +
+                        tr("(مثلاً إذا صوّره أحد وأنت تعرضه في مكان عام) يستطيع إرسال ملفات إلى هاتفك بدون موافقتك ما دام الاتصال ", "(for example, someone photographs it while you show it in public) can send files to your phone without your approval while the connection is ") +
+                        tr("مفتوحاً. لذلك: اعرض الرمز لمن تثق به فقط، وأنهِ الاتصال حين تنتهي، وأوقف هذا الخيار في الأماكن العامة.", "open. So show the code only to people you trust, end the connection when done, and turn this option off in public places.")
                 )
                 Explain(
-                    "ملاحظات",
-                    "هذا الإعداد خاص بهذا الهاتف، ولا يحتاج الهاتف الآخر لتفعيله. ويسري على أول عرض ملفات جديد حتى لو غيّرته أثناء الاتصال.",
+                    tr("ملاحظات", "Notes"),
+                    tr("هذا الإعداد خاص بهذا الهاتف، ولا يحتاج الهاتف الآخر لتفعيله. ويسري على أول عرض ملفات جديد حتى لو غيّرته أثناء الاتصال.", "This setting applies to this phone only; the other phone doesn’t need it. It takes effect from the next incoming batch, even if changed while connected."),
                     last = true
                 )
             }
         }
 
         // ------------------------------------------------------------ files at the same time
-        SectionTitle("عدد الملفات في وقت واحد")
+        SectionTitle(tr("عدد الملفات في وقت واحد", "Simultaneous files"))
         SettingsCard {
             Text(
-                "كم ملفاً يُرسَل ويُستلم معاً بدل أن ينتظر كل ملف الذي قبله. الرقم 1 يعني ملفاً واحداً في كل مرة " +
-                    "(الترتيب القديم).",
+                tr("كم ملفاً يُرسَل ويُستلم معاً بدل أن ينتظر كل ملف الذي قبله. الرقم 1 يعني ملفاً واحداً في كل مرة ", "How many files are sent and received together instead of each waiting for the one before it. 1 means one file at a time ") +
+                    tr("(الترتيب القديم).", "(the old behaviour)."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -211,70 +211,70 @@ internal fun SettingsScreen(onBack: () -> Unit, onDiagnostics: () -> Unit) {
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                if (settings.parallelFiles == 1) "الآن: ملف واحد في كل مرة"
-                else "الآن: حتى ${settings.parallelFiles} ملفات معاً",
+                if (settings.parallelFiles == 1) tr("الآن: ملف واحد في كل مرة", "Now: one file at a time")
+                else tr("الآن: حتى ${settings.parallelFiles} ملفات معاً", "Now: up to ${settings.parallelFiles} files together"),
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "• سرعة الشبكة نفسها لا تزيد كثيراً، لكن الملفات الصغيرة لا تنتظر خلف ملف كبير، ويتداخل عمل القراءة " +
-                    "والكتابة على التخزين، فتنتهي الدفعات الكثيرة الملفات أسرع.\n" +
-                    "• الرقم المستعمل فعلاً في الاتصال هو الأصغر بين رقم هذا الهاتف ورقم الهاتف الآخر.\n" +
-                    "• يلزم أن يكون على الهاتفين نفس إصدار التطبيق.\n" +
-                    "• يسري من الدفعة التالية، ويتحمّل الهاتف الضعيف رقماً أصغر (2 أو 3 مثلاً).",
+                tr("• سرعة الشبكة نفسها لا تزيد كثيراً، لكن الملفات الصغيرة لا تنتظر خلف ملف كبير، ويتداخل عمل القراءة ", "• The network speed itself doesn’t increase much, but small files no longer wait behind a big one, and reading ") +
+                    tr("والكتابة على التخزين، فتنتهي الدفعات الكثيرة الملفات أسرع.\n", "and writing to storage overlap, so batches with many files finish sooner.\n") +
+                    tr("• الرقم المستعمل فعلاً في الاتصال هو الأصغر بين رقم هذا الهاتف ورقم الهاتف الآخر.\n", "• The number actually used is the smaller of this phone’s and the other phone’s.\n") +
+                    tr("• يلزم أن يكون على الهاتفين نفس إصدار التطبيق.\n", "• Both phones need the same app version.\n") +
+                    tr("• يسري من الدفعة التالية، ويتحمّل الهاتف الضعيف رقماً أصغر (2 أو 3 مثلاً).", "• Applies from the next batch. Weak phones do better with a smaller number (2 or 3)."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
         // ------------------------------------------------------------ retry
-        SectionTitle("إعادة المحاولة عند انقطاع النقل")
+        SectionTitle(tr("إعادة المحاولة عند انقطاع النقل", "Retry when a transfer is interrupted"))
         SettingsCard {
             Text(
-                "إذا انقطع النقل في المنتصف يحتفظ التطبيق بما وصل ويُكمل من حيث توقف، لا من البداية. هنا تختار هل يعيد " +
-                    "المحاولة بنفسه. يسري هذا على الهاتف الذي مسح رمز QR (هو من يعيد الاتصال)، أما الهاتف الذي يعرض الرمز " +
-                    "فينتظر عودته. ويبدأ العمل به عند الاتصال التالي.",
+                tr("إذا انقطع النقل في المنتصف يحتفظ التطبيق بما وصل ويُكمل من حيث توقف، لا من البداية. هنا تختار هل يعيد ", "If a transfer stops midway, the app keeps what arrived and resumes where it stopped, not from the start. Choose here whether it ") +
+                    tr("المحاولة بنفسه. يسري هذا على الهاتف الذي مسح رمز QR (هو من يعيد الاتصال)، أما الهاتف الذي يعرض الرمز ", "retries by itself. This applies to the phone that scanned the QR code (it reconnects); the phone showing the code ") +
+                    tr("فينتظر عودته. ويبدأ العمل به عند الاتصال التالي.", "waits for it to return. It takes effect from the next connection."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(6.dp))
             ChoiceRow(
-                title = "إيقاف",
-                subtitle = "لا يُعاد شيء تلقائياً؛ تضغط «إعادة المحاولة» بنفسك",
+                title = tr("إيقاف", "Stop"),
+                subtitle = tr("لا يُعاد شيء تلقائياً؛ تضغط «إعادة المحاولة» بنفسك", "Nothing is retried automatically; you tap “Retry” yourself"),
                 selected = settings.retry == RetryLevel.OFF,
                 onClick = { update(settings.copy(retry = RetryLevel.OFF)) }
             )
             ChoiceRow(
-                title = "عادي (الموصى به)",
-                subtitle = "3 محاولات بعد 2 ثم 5 ثم 10 ثوانٍ",
+                title = tr("عادي (الموصى به)", "Normal (recommended)"),
+                subtitle = tr("3 محاولات بعد 2 ثم 5 ثم 10 ثوانٍ", "3 attempts after 2, 5, then 10 seconds"),
                 selected = settings.retry == RetryLevel.NORMAL,
                 onClick = { update(settings.copy(retry = RetryLevel.NORMAL)) }
             )
             ChoiceRow(
-                title = "مكثّف",
-                subtitle = "8 محاولات تمتد نحو 4 دقائق، مناسب للشبكات الضعيفة",
+                title = tr("مكثّف", "Intensive"),
+                subtitle = tr("8 محاولات تمتد نحو 4 دقائق، مناسب للشبكات الضعيفة", "8 attempts over about 4 minutes, good for weak networks"),
                 selected = settings.retry == RetryLevel.PERSISTENT,
                 onClick = { update(settings.copy(retry = RetryLevel.PERSISTENT)) }
             )
         }
 
         // ------------------------------------------------------------ look
-        SectionTitle("المظهر")
+        SectionTitle(tr("المظهر", "Appearance"))
         SettingsCard {
             ChoiceRow(
-                title = "تلقائي",
-                subtitle = "يتبع إعداد الهاتف (فاتح أو داكن)",
+                title = tr("تلقائي", "Auto"),
+                subtitle = tr("يتبع إعداد الهاتف (فاتح أو داكن)", "Follows the phone setting (light or dark)"),
                 selected = theme.mode == ThemeMode.SYSTEM,
                 onClick = { theme.setMode(ThemeMode.SYSTEM) }
             )
             ChoiceRow(
-                title = "فاتح",
+                title = tr("فاتح", "Light"),
                 subtitle = null,
                 selected = theme.mode == ThemeMode.LIGHT,
                 onClick = { theme.setMode(ThemeMode.LIGHT) }
             )
             ChoiceRow(
-                title = "داكن",
+                title = tr("داكن", "Dark"),
                 subtitle = null,
                 selected = theme.mode == ThemeMode.DARK,
                 onClick = { theme.setMode(ThemeMode.DARK) }
@@ -282,16 +282,16 @@ internal fun SettingsScreen(onBack: () -> Unit, onDiagnostics: () -> Unit) {
         }
 
         // ------------------------------------------------------------ diagnostics
-        SectionTitle("التشخيص")
+        SectionTitle(tr("التشخيص", "Diagnostics"))
         SettingsCard {
             Text(
-                "إذا أُغلق التطبيق فجأة أو تصرّف بشكل غريب، يسجّل التطبيق السبب (خطأ برمجي، أو أن النظام أغلقه لنقص " +
-                    "الذاكرة أو لتوفير الطاقة) لتراه وتنسخه أو تشاركه.",
+                tr("إذا أُغلق التطبيق فجأة أو تصرّف بشكل غريب، يسجّل التطبيق السبب (خطأ برمجي، أو أن النظام أغلقه لنقص ", "If the app closes suddenly or behaves oddly, it records the cause (a code error, or the system closing it for low ") +
+                    tr("الذاكرة أو لتوفير الطاقة) لتراه وتنسخه أو تشاركه.", "memory or to save power) so you can view, copy or share it."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(6.dp))
-            TextButton(onClick = onDiagnostics) { Text("عرض سجل الأعطال وأسباب الإغلاق") }
+            TextButton(onClick = onDiagnostics) { Text(tr("عرض سجل الأعطال وأسباب الإغلاق", "Show crash and close-reason log")) }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -302,10 +302,10 @@ internal fun SettingsScreen(onBack: () -> Unit, onDiagnostics: () -> Unit) {
             },
             modifier = Modifier.align(Alignment.CenterHorizontally)
         ) {
-            Text("إعادة الإعدادات إلى الوضع الافتراضي")
+            Text(tr("إعادة الإعدادات إلى الوضع الافتراضي", "Reset settings to default"))
         }
         Text(
-            "الإعدادات تُحفظ على هذا الهاتف فقط.",
+            tr("الإعدادات تُحفظ على هذا الهاتف فقط.", "Settings are saved on this phone only."),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -316,22 +316,22 @@ internal fun SettingsScreen(onBack: () -> Unit, onDiagnostics: () -> Unit) {
     if (confirmAuto) {
         AlertDialog(
             onDismissRequest = { confirmAuto = false },
-            title = { Text("تفعيل الاستلام التلقائي؟") },
+            title = { Text(tr("تفعيل الاستلام التلقائي؟", "Turn on auto-receive?")) },
             text = {
                 Text(
-                    "ستُستلم الملفات من الجهاز المتصل بك مباشرة بدون سؤالك في كل مرة.\n\n" +
-                        "استخدمه مع من تثق بهم فقط، وأنهِ الاتصال عند الانتهاء. التطبيقات وبيانات الألعاب ستظل تحتاج " +
-                        "موافقتك ما لم تفعّل خيارها."
+                    tr("ستُستلم الملفات من الجهاز المتصل بك مباشرة بدون سؤالك في كل مرة.\n\n", "Files from the connected device will be received directly without asking you each time.\n\n") +
+                        tr("استخدمه مع من تثق بهم فقط، وأنهِ الاتصال عند الانتهاء. التطبيقات وبيانات الألعاب ستظل تحتاج ", "Use it only with people you trust, and end the connection when done. Apps and game data still need ") +
+                        tr("موافقتك ما لم تفعّل خيارها.", "your approval unless you enable their option.")
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmAuto = false
                     update(settings.copy(autoReceive = true))
-                }) { Text("تفعيل") }
+                }) { Text(tr("تفعيل", "Turn on")) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmAuto = false }) { Text("إلغاء") }
+                TextButton(onClick = { confirmAuto = false }) { Text(tr("إلغاء", "Cancel")) }
             }
         )
     }

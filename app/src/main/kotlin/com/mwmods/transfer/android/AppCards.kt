@@ -50,7 +50,7 @@ internal fun ReceivedAppCard(app: ReceivedApp) {
             Column(Modifier.weight(1f)) {
                 Text(app.label, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    (app.versionName?.takeIf { it.isNotBlank() }?.let { "الإصدار $it • " } ?: "") + app.packageName,
+                    (app.versionName?.takeIf { it.isNotBlank() }?.let { tr("الإصدار $it • ", "Version $it • ") } ?: "") + app.packageName,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -60,11 +60,11 @@ internal fun ReceivedAppCard(app: ReceivedApp) {
                     state is InstallState.Failed ->
                         Text(state.reason, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
                     state is InstallState.Installed ->
-                        Text("تم التثبيت بنجاح", style = MaterialTheme.typography.labelMedium, color = Color(0xFF10B981))
+                        Text(tr("تم التثبيت بنجاح", "Installed successfully"), style = MaterialTheme.typography.labelMedium, color = Color(0xFF10B981))
                     action == AppAction.UPDATE ->
-                        Text("نسخة أقدم مثبتة على جهازك", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(tr("نسخة أقدم مثبتة على جهازك", "An older version is installed on your device"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     action == AppAction.OPEN ->
-                        Text("مثبّت على جهازك", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr("مثبّت على جهازك", "Installed on your device"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Spacer(Modifier.width(8.dp))
@@ -77,7 +77,7 @@ internal fun ReceivedAppCard(app: ReceivedApp) {
                         AppAction.INSTALL, AppAction.UPDATE, AppAction.RETRY ->
                             AppInstalls.start(context, app.packageName) { installer ->
                                 if (app.apkFiles.isEmpty() || app.apkFiles.any { !it.isFile }) {
-                                    throw IOException("ملفات التطبيق لم تعد موجودة على الجهاز، استلمه مرة أخرى")
+                                    throw IOException(tr("ملفات التطبيق لم تعد موجودة على الجهاز، استلمه مرة أخرى", "The app files are no longer on the device, receive it again"))
                                 }
                                 installer.install(app.apkFiles, app.packageName)
                             }

@@ -245,9 +245,9 @@ internal object DataTarget {
     /** What to tell the user when a move failed. */
     fun failureHint(): String =
         if (Build.VERSION.SDK_INT >= 33) {
-            "تأكد من منح إذن «تثبيت تطبيقات غير معروفة» لهذا التطبيق، وإن كان ممنوحاً فأغلق التطبيق تماماً وافتحه من جديد، ثم اضغط «متابعة»"
+            tr("تأكد من منح إذن «تثبيت تطبيقات غير معروفة» لهذا التطبيق، وإن كان ممنوحاً فأغلق التطبيق تماماً وافتحه من جديد، ثم اضغط «متابعة»", "Make sure “Install unknown apps” is granted to this app. If it is, close the app completely, open it again, then tap “Continue”")
         } else {
-            "تأكد من تثبيت التطبيق ومن منح إذن المجلد ثم اضغط «متابعة»"
+            tr("تأكد من تثبيت التطبيق ومن منح إذن المجلد ثم اضغط «متابعة»", "Make sure the app is installed and folder access is granted, then tap “Continue”")
         }
 }
 

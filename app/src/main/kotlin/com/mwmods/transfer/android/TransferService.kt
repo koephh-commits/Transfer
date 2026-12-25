@@ -147,15 +147,15 @@ class TransferService : Service() {
     }
 
     private fun fail(e: Throwable) {
-        if (!userCancelled) CrashLog.error("فشل النقل", e)   // kept in the diagnostics log: the reason is not always visible
+        if (!userCancelled) CrashLog.error(tr("فشل النقل", "Transfer failed"), e)   // kept in the diagnostics log: the reason is not always visible
         if (userCancelled) {
             TransferSession.reset()
         } else if (e is NetworkProblem) {
-            TransferSession.post(TransferState.Failed(e.message ?: "تعذّر تجهيز الاتصال", e.fix))
+            TransferSession.post(TransferState.Failed(e.message ?: tr("تعذّر تجهيز الاتصال", "Couldn’t prepare the connection"), e.fix))
         } else if (WifiHelper.isLocalNetworkBlock(e)) {
             TransferSession.post(
                 TransferState.Failed(
-                    "أندرويد 17 منع التطبيق من الاتصال بالجهاز الآخر (حماية الشبكة المحلية). اسمح له بإذن «الأجهزة القريبة» من أذونات التطبيق ثم أعد المحاولة",
+                    tr("أندرويد 17 منع التطبيق من الاتصال بالجهاز الآخر (حماية الشبكة المحلية). اسمح له بإذن «الأجهزة القريبة» من أذونات التطبيق ثم أعد المحاولة", "Android 17 blocked the app from reaching the other device (local network protection). Grant “Nearby devices” in the app’s permissions, then try again"),
                     NetworkFix.APP_SETTINGS
                 )
             )
@@ -165,12 +165,12 @@ class TransferService : Service() {
     }
 
     private fun describe(e: Throwable): String = when (e) {
-        is VersionMismatchException -> "إصدار التطبيق على الجهاز الآخر مختلف. حدّث التطبيق على الجهازين إلى آخر نسخة ثم أعد المحاولة"
-        is HandshakeException -> "رمز الاتصال غير صحيح، أو أن الجهاز الآخر رفض الاتصال"
-        is SecureChannelException -> "فشل التحقق الأمني من البيانات المستلمة"
-        is SocketTimeoutException -> "انتهت مهلة الاتصال"
-        is ConnectException, is NoRouteToHostException -> "تعذّر الوصول إلى الجهاز الآخر، تأكد أنهما على نفس الشبكة"
-        is EOFException, is SocketException -> "انقطع الاتصال بالجهاز الآخر"
+        is VersionMismatchException -> tr("إصدار التطبيق على الجهاز الآخر مختلف. حدّث التطبيق على الجهازين إلى آخر نسخة ثم أعد المحاولة", "The other device has a different app version. Update the app on both devices to the latest version, then try again")
+        is HandshakeException -> tr("رمز الاتصال غير صحيح، أو أن الجهاز الآخر رفض الاتصال", "Wrong connection code, or the other device declined the connection")
+        is SecureChannelException -> tr("فشل التحقق الأمني من البيانات المستلمة", "Security check of the received data failed")
+        is SocketTimeoutException -> tr("انتهت مهلة الاتصال", "Connection timed out")
+        is ConnectException, is NoRouteToHostException -> tr("تعذّر الوصول إلى الجهاز الآخر، تأكد أنهما على نفس الشبكة", "Couldn’t reach the other device, make sure both are on the same network")
+        is EOFException, is SocketException -> tr("انقطع الاتصال بالجهاز الآخر", "Lost connection to the other device")
         else -> e.message ?: e.javaClass.simpleName
     }
 
@@ -179,13 +179,13 @@ class TransferService : Service() {
     private fun runSend() {
         val groups = TransferSession.pendingSend
         if (groups.isEmpty()) {
-            TransferSession.post(TransferState.Failed("لم يتم اختيار أي شيء للإرسال"))
+            TransferSession.post(TransferState.Failed(tr("لم يتم اختيار أي شيء للإرسال", "Nothing was selected to send")))
             return
         }
 
         // 1) a network the other phone can reach: the current Wi-Fi, or a private hotspot we start ourselves
-        TransferSession.post(TransferState.Preparing("جارٍ تجهيز الاتصال…"))
-        updateNotification("جارٍ تجهيز الاتصال…", -1)
+        TransferSession.post(TransferState.Preparing(tr("جارٍ تجهيز الاتصال…", "Preparing the connection…")))
+        updateNotification(tr("جارٍ تجهيز الاتصال…", "Preparing the connection…"), -1)
         val network = SenderNetwork(applicationContext)
         senderNetwork = network
         val ready = network.prepare { status ->
@@ -211,7 +211,7 @@ class TransferService : Service() {
         rest.forEach { host.send(it) }
         val port = host.start()
         TransferSession.post(TransferState.WaitingForReceiver(SessionLink(ready.host, port, token, ready.wifi)))
-        updateNotification("بانتظار الجهاز الآخر…", -1)
+        updateNotification(tr("بانتظار الجهاز الآخر…", "Waiting for the other device…"), -1)
 
         TransferSession.moreSender = { more ->
             host.send(more)
@@ -241,12 +241,12 @@ class TransferService : Service() {
         val files = TransferSession.pendingBrowserFiles
         val acceptUploads = TransferSession.pendingBrowserUploads
         if (files.isEmpty() && !acceptUploads) {
-            TransferSession.post(TransferState.Failed("لم يتم اختيار أي شيء للمشاركة"))
+            TransferSession.post(TransferState.Failed(tr("لم يتم اختيار أي شيء للمشاركة", "Nothing was selected to share")))
             return
         }
 
-        TransferSession.post(TransferState.Preparing("جارٍ تجهيز الاتصال…"))
-        updateNotification("جارٍ تجهيز الاتصال…", -1)
+        TransferSession.post(TransferState.Preparing(tr("جارٍ تجهيز الاتصال…", "Preparing the connection…")))
+        updateNotification(tr("جارٍ تجهيز الاتصال…", "Preparing the connection…"), -1)
         val network = SenderNetwork(applicationContext)
         senderNetwork = network
         val ready = network.prepare { status ->
@@ -261,7 +261,7 @@ class TransferService : Service() {
             null
         }
         if (acceptUploads && uploadSink == null && files.isEmpty()) {
-            throw NetworkProblem("اسمح للتطبيق بالوصول إلى التخزين لاستلام الملفات", NetworkFix.APP_SETTINGS)
+            throw NetworkProblem(tr("اسمح للتطبيق بالوصول إلى التخزين لاستلام الملفات", "Allow storage access so the app can receive files"), NetworkFix.APP_SETTINGS)
         }
         // sharing still works without storage access; only receiving needs it
         val uploadsOff = acceptUploads && uploadSink == null
@@ -271,7 +271,7 @@ class TransferService : Service() {
         val urlRef = AtomicReference("")
         val ifaceRef = AtomicReference<String?>(null)
         val altUrlsRef = AtomicReference<List<String>>(emptyList())
-        val lastActivity = AtomicReference<String?>(if (uploadsOff) "الاستلام متوقف: اسمح للتطبيق بالوصول إلى التخزين" else null)
+        val lastActivity = AtomicReference<String?>(if (uploadsOff) tr("الاستلام متوقف: اسمح للتطبيق بالوصول إلى التخزين", "Receiving is off: allow storage access for the app") else null)
 
         fun publish() {
             val running = holder.get() ?: return
@@ -332,7 +332,7 @@ class TransferService : Service() {
                 publish()
             }
             publish()
-            updateNotification("المشاركة عبر المتصفح تعمل", -1)
+            updateNotification(tr("المشاركة عبر المتصفح تعمل", "Browser sharing is running"), -1)
             stop.await()
         } finally {
             TransferSession.browserDecider = null
@@ -344,11 +344,11 @@ class TransferService : Service() {
     }
 
     private fun describeEvent(event: BrowserEvent): String = when (event) {
-        is BrowserEvent.Downloading -> "جارٍ إرسال «" + event.name + "» " + percentOf(event.done, event.total) + "%"
-        is BrowserEvent.Downloaded -> "تم إرسال «" + event.name + "»"
-        is BrowserEvent.Uploading -> "جارٍ استلام «" + event.name + "» " + percentOf(event.done, event.total) + "%"
-        is BrowserEvent.Uploaded -> "تم استلام «" + event.name + "»"
-        is BrowserEvent.Failed -> "تعذّر «" + event.name + "»: " + event.reason
+        is BrowserEvent.Downloading -> tr("جارٍ إرسال «", "Sending “") + event.name + tr("» ", "” ") + percentOf(event.done, event.total) + "%"
+        is BrowserEvent.Downloaded -> tr("تم إرسال «", "Sent “") + event.name + tr("»", "”")
+        is BrowserEvent.Uploading -> tr("جارٍ استلام «", "Receiving “") + event.name + tr("» ", "” ") + percentOf(event.done, event.total) + "%"
+        is BrowserEvent.Uploaded -> tr("تم استلام «", "Received “") + event.name + tr("»", "”")
+        is BrowserEvent.Failed -> tr("تعذّر «", "Failed “") + event.name + tr("»: ", "”: ") + event.reason
     }
 
     private fun percentOf(done: Long, total: Long): Int = if (total > 0) (done * 100 / total).toInt() else 100
@@ -356,14 +356,14 @@ class TransferService : Service() {
     private fun runReceive() {
         val link = TransferSession.pendingReceive
         if (link == null) {
-            TransferSession.post(TransferState.Failed("لا يوجد رمز اتصال"))
+            TransferSession.post(TransferState.Failed(tr("لا يوجد رمز اتصال", "No connection code")))
             return
         }
         val wifi = link.wifi
         if (wifi != null) {
-            val tip = if (Build.VERSION.SDK_INT >= 29) "إذا ظهرت نافذة من أندرويد اضغط «اتصال»" else null
-            TransferSession.post(TransferState.Preparing("الاتصال بشبكة المرسل…", tip))
-            updateNotification("الاتصال بشبكة المرسل…", -1)
+            val tip = if (Build.VERSION.SDK_INT >= 29) tr("إذا ظهرت نافذة من أندرويد اضغط «اتصال»", "If an Android prompt appears, tap “Connect”") else null
+            TransferSession.post(TransferState.Preparing(tr("الاتصال بشبكة المرسل…", "Connecting to the sender’s network…"), tip))
+            updateNotification(tr("الاتصال بشبكة المرسل…", "Connecting to the sender’s network…"), -1)
             val j = WifiJoiner(applicationContext)
             joiner = j
             val connected = try {
@@ -375,7 +375,7 @@ class TransferService : Service() {
             }
             if (!connected) {
                 throw NetworkProblem(
-                    "تعذّر الاتصال بشبكة المرسل. تأكد أن الواي فاي يعمل ثم أعد المحاولة",
+                    tr("تعذّر الاتصال بشبكة المرسل. تأكد أن الواي فاي يعمل ثم أعد المحاولة", "Couldn’t connect to the sender’s network. Make sure Wi-Fi is on, then try again"),
                     if (WifiHelper.isWifiOn(applicationContext)) NetworkFix.NONE else NetworkFix.WIFI_PANEL
                 )
             }
@@ -409,7 +409,7 @@ class TransferService : Service() {
         TransferSession.itemCanceller = { item -> cancelItem(item) }
         TransferSession.itemPauser = { item, paused -> pauseItem(item, paused) }
         TransferSession.post(TransferState.Running(Role.RECEIVE, 0, 0))
-        updateNotification("جارٍ الاتصال…", -1)
+        updateNotification(tr("جارٍ الاتصال…", "Connecting…"), -1)
         try {
             guest.run()
         } finally {
@@ -464,11 +464,11 @@ class TransferService : Service() {
         } else {
             val note = when (decision.why) {
                 AskWhy.APPS ->
-                    "الاستلام التلقائي مفعّل: الملفات العادية تُستلم مباشرة بعد قرارك هنا، أما التطبيقات وبيانات " +
-                        "الألعاب فتحتاج موافقتك (يمكنك تغيير ذلك من الإعدادات)."
+                    tr("الاستلام التلقائي مفعّل: الملفات العادية تُستلم مباشرة بعد قرارك هنا، أما التطبيقات وبيانات ", "Auto-receive is on: regular files are received right after your choice here, but apps and game ") +
+                        tr("الألعاب فتحتاج موافقتك (يمكنك تغيير ذلك من الإعدادات).", "data need your approval (you can change this in Settings).")
                 AskWhy.SPACE ->
-                    "لم يبدأ الاستلام التلقائي لأن المساحة الفارغة على هاتفك (" + Formatter.formatFileSize(this, free) +
-                        ") قد لا تكفي لهذه الملفات. اختر ما تريد استلامه."
+                    tr("لم يبدأ الاستلام التلقائي لأن المساحة الفارغة على هاتفك (", "Auto-receive didn’t start because the free space on your phone (") + Formatter.formatFileSize(this, free) +
+                        tr(") قد لا تكفي لهذه الملفات. اختر ما تريد استلامه.", ") may not be enough for these files. Choose what to receive.")
                 else -> null
             }
             decision.accepted + TransferSession.askUser(decision.ask, Protocol.USER_DECISION_TIMEOUT_MS - 10_000L, note)
@@ -635,7 +635,7 @@ class TransferService : Service() {
         if (BatchPlan.holding(plan)) {   // every line still to move is paused: nothing moves until one is resumed
             val live = BatchPlan.live(plan)
             val percent = if (live.totalBytes > 0) (live.doneBytes * 100 / live.totalBytes).toInt() else -1
-            updateNotification("متوقف مؤقتاً", percent)
+            updateNotification(tr("متوقف مؤقتاً", "Paused"), percent)
         } else {
             lastNotifyMs = 0L   // the next progress report brings the usual text back
         }
@@ -745,7 +745,7 @@ class TransferService : Service() {
                         totalBytes > 0 -> (doneBytes * 100 / totalBytes).toInt()
                         else -> -1
                     }
-                    updateNotification(if (sending) "جارٍ الإرسال…" else "جارٍ الاستلام…", percent)
+                    updateNotification(if (sending) tr("جارٍ الإرسال…", "Sending…") else tr("جارٍ الاستلام…", "Receiving…"), percent)
                 }
             }
         }
@@ -772,7 +772,7 @@ class TransferService : Service() {
                 role = if (sending) Role.SEND else Role.RECEIVE
                 TransferSession.post(TransferState.Finished(role, shown, appsSnapshot(), sessionOpen = true))
                 publishQueued()
-                updateNotification("الاتصال قائم، يمكنك إرسال أو استلام المزيد", -1)
+                updateNotification(tr("الاتصال قائم، يمكنك إرسال أو استلام المزيد", "Connected, you can send or receive more"), -1)
             }
         }
 
@@ -789,7 +789,7 @@ class TransferService : Service() {
                         doneBytes = lastDoneBytes, totalBytes = lastTotalBytes
                     )
                 )
-                updateNotification("انقطع النقل، ستُعاد المحاولة تلقائياً…", -1)
+                updateNotification(tr("انقطع النقل، ستُعاد المحاولة تلقائياً…", "Transfer interrupted, retrying automatically…"), -1)
             }
         }
 
@@ -809,7 +809,7 @@ class TransferService : Service() {
                             doneBytes = lastDoneBytes, totalBytes = lastTotalBytes
                         )
                     )
-                    updateNotification("انقطع النقل", -1)
+                    updateNotification(tr("انقطع النقل", "Transfer interrupted"), -1)
                 } else {
                     interrupted = false
                     plan = emptyList()
@@ -832,11 +832,11 @@ class TransferService : Service() {
                 peerLost = true
                 TransferSession.post(
                     TransferState.Interrupted(
-                        role, InterruptKind.PEER_LOST, "فُقد الاتصال بالجهاز الآخر",
+                        role, InterruptKind.PEER_LOST, tr("فُقد الاتصال بالجهاز الآخر", "Lost connection to the other device"),
                         doneBytes = lastDoneBytes, totalBytes = lastTotalBytes
                     )
                 )
-                updateNotification("فُقد الاتصال، جارٍ البحث عن الجهاز الآخر…", -1)
+                updateNotification(tr("فُقد الاتصال، جارٍ البحث عن الجهاز الآخر…", "Connection lost, looking for the other device…"), -1)
             }
         }
 
@@ -849,7 +849,7 @@ class TransferService : Service() {
                     // the broken batch starts again in a moment (and goes on from where it stopped)
                     TransferSession.post(
                         TransferState.Interrupted(
-                            role, InterruptKind.AUTO, "عاد الاتصال، جارٍ استكمال النقل",
+                            role, InterruptKind.AUTO, tr("عاد الاتصال، جارٍ استكمال النقل", "Connection restored, resuming the transfer"),
                             doneBytes = lastDoneBytes, totalBytes = lastTotalBytes
                         )
                     )
@@ -862,7 +862,7 @@ class TransferService : Service() {
                         else TransferState.Running(role, 0, 0)
                     )
                 }
-                updateNotification("عاد الاتصال", -1)
+                updateNotification(tr("عاد الاتصال", "Connection restored"), -1)
             }
         }
 
@@ -884,8 +884,8 @@ class TransferService : Service() {
                     else -> RestartKind.NONE
                 }
                 val note = when {
-                    peerLost || interrupted -> "انقطع الاتصال بالجهاز الآخر ولم يعد"
-                    else -> "غادر الجهاز الآخر وانتهى الاتصال"
+                    peerLost || interrupted -> tr("انقطع الاتصال بالجهاز الآخر ولم يعد", "The other device disconnected and didn’t come back")
+                    else -> tr("غادر الجهاز الآخر وانتهى الاتصال", "The other device left and the connection ended")
                 }
                 TransferSession.post(
                     TransferState.Finished(
@@ -909,7 +909,7 @@ class TransferService : Service() {
 
     private fun enterForeground() {
         ensureChannel()
-        val notification = buildNotification("جارٍ التحضير…", -1)
+        val notification = buildNotification(tr("جارٍ التحضير…", "Preparing…"), -1)
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -926,7 +926,7 @@ class TransferService : Service() {
         if (Build.VERSION.SDK_INT >= 26) {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "نقل الملفات", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, tr("نقل الملفات", "File transfer"), NotificationManager.IMPORTANCE_LOW)
             )
         }
     }
@@ -948,12 +948,12 @@ class TransferService : Service() {
         )
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(if (role == Role.SEND) android.R.drawable.stat_sys_upload else android.R.drawable.stat_sys_download)
-            .setContentTitle("نقل الملفات")
+            .setContentTitle(tr("نقل الملفات", "File transfer"))
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
-            .addAction(0, "إلغاء", cancel)
+            .addAction(0, tr("إلغاء", "Cancel"), cancel)
         if (percent >= 0) builder.setProgress(100, percent, false) else builder.setProgress(0, 0, true)
         return builder.build()
     }

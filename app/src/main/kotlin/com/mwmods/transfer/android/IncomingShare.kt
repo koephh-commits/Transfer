@@ -79,10 +79,10 @@ internal object IncomingShare {
         val uris = extractUris(context, share)
         when {
             uris.isEmpty() ->
-                toast(context, "لا توجد ملفات في هذه المشاركة")
+                toast(context, tr("لا توجد ملفات في هذه المشاركة", "No files in this share"))
             // a transfer is on screen (QR, progress, browser page...): do not pull it away from the user
             TransferSession.state.value !is TransferState.Idle ->
-                toast(context, "هناك عملية نقل جارية. أنهِها ثم شارك الملفات من جديد")
+                toast(context, tr("هناك عملية نقل جارية. أنهِها ثم شارك الملفات من جديد", "A transfer is in progress. Finish it, then share the files again"))
             else -> _pending.value = uris
         }
     }
@@ -133,7 +133,7 @@ internal fun ShareChoiceScreen(shared: List<Uri>, onCancel: () -> Unit) {
     val list = files
     LaunchedEffect(list) {
         if (list != null && list.isEmpty()) {
-            Toast.makeText(context, "تعذّر قراءة الملفات المشاركة", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, tr("تعذّر قراءة الملفات المشاركة", "Couldn’t read the shared files"), Toast.LENGTH_LONG).show()
             IncomingShare.clear()
         }
     }
@@ -147,7 +147,7 @@ internal fun ShareChoiceScreen(shared: List<Uri>, onCancel: () -> Unit) {
                 val sources = withContext(Dispatchers.IO) { buildBrowserSources(context, selection, emptyList()) }
                 if (sources.isEmpty()) {
                     starting = false
-                    Toast.makeText(context, "تعذّر قراءة الملفات المشاركة", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, tr("تعذّر قراءة الملفات المشاركة", "Couldn’t read the shared files"), Toast.LENGTH_SHORT).show()
                 } else {
                     TransferSession.pendingBrowserFiles = sources
                     // same as the normal browser share: the other side may also send files back (each device is approved first)
@@ -158,7 +158,7 @@ internal fun ShareChoiceScreen(shared: List<Uri>, onCancel: () -> Unit) {
                 val groups = withContext(Dispatchers.IO) { buildSendGroups(context, selection, emptyList()) }
                 if (groups.isEmpty()) {
                     starting = false
-                    Toast.makeText(context, "تعذّر قراءة الملفات المشاركة", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, tr("تعذّر قراءة الملفات المشاركة", "Couldn’t read the shared files"), Toast.LENGTH_SHORT).show()
                 } else {
                     TransferSession.pendingSend = groups
                     startTransfer(context, TransferService.ACTION_SEND)
@@ -172,8 +172,8 @@ internal fun ShareChoiceScreen(shared: List<Uri>, onCancel: () -> Unit) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onCancel) { Text("إلغاء") }
-            Text("كيف تريد إرسال الملفات؟", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onCancel) { Text(tr("إلغاء", "Cancel")) }
+            Text(tr("كيف تريد إرسال الملفات؟", "How do you want to send the files?"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(12.dp))
 
@@ -185,10 +185,10 @@ internal fun ShareChoiceScreen(shared: List<Uri>, onCancel: () -> Unit) {
                 .padding(16.dp)
         ) {
             if (list == null) {
-                Text("جارٍ قراءة الملفات…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("جارٍ قراءة الملفات…", "Reading files…"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 Text(
-                    "${list.size} ملف • " + Formatter.formatFileSize(context, list.sumOf { it.size }),
+                    tr("${list.size} ملف • ", "${list.size} files • ") + Formatter.formatFileSize(context, list.sumOf { it.size }),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Bold
                 )
@@ -203,7 +203,7 @@ internal fun ShareChoiceScreen(shared: List<Uri>, onCancel: () -> Unit) {
                 }
                 if (list.size > 4) {
                     Text(
-                        "و ${list.size - 4} أخرى",
+                        tr("و ${list.size - 4} أخرى", "and ${list.size - 4} more"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -214,8 +214,8 @@ internal fun ShareChoiceScreen(shared: List<Uri>, onCancel: () -> Unit) {
 
         BigAction(
             imageVector = Icons.Default.PhoneAndroid,
-            title = "عبر التطبيق",
-            subtitle = "الطرف الآخر لديه التطبيق: يمسح رمز QR",
+            title = tr("عبر التطبيق", "Using the app"),
+            subtitle = tr("الطرف الآخر لديه التطبيق: يمسح رمز QR", "The other side has the app: they scan a QR code"),
             background = MaterialTheme.colorScheme.primary,
             content = MaterialTheme.colorScheme.onPrimary,
             onClick = {
@@ -228,8 +228,8 @@ internal fun ShareChoiceScreen(shared: List<Uri>, onCancel: () -> Unit) {
         Spacer(Modifier.height(16.dp))
         BigAction(
             imageVector = Icons.Default.Language,
-            title = "عبر المتصفح",
-            subtitle = "الطرف الآخر ليس لديه التطبيق: يفتح صفحة ويب",
+            title = tr("عبر المتصفح", "Using the browser"),
+            subtitle = tr("الطرف الآخر ليس لديه التطبيق: يفتح صفحة ويب", "The other side doesn’t have the app: they open a web page"),
             background = MaterialTheme.colorScheme.secondary,
             content = MaterialTheme.colorScheme.onSecondary,
             onClick = {
@@ -244,7 +244,7 @@ internal fun ShareChoiceScreen(shared: List<Uri>, onCancel: () -> Unit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(12.dp))
-                Text("جارٍ التحضير…")
+                Text(tr("جارٍ التحضير…", "Preparing…"))
             }
         }
     }

@@ -213,7 +213,7 @@ internal fun AudioPickerScreen(
 
     Column(Modifier.fillMaxSize()) {
         PickerToolbar(
-            title = currentFolder?.name ?: "الموسيقى",
+            title = currentFolder?.name ?: tr("الموسيقى", "Music"),
             selecting = selecting,
             pickedCount = selection.uris.size,
             canSelectAll = visibleUris.isNotEmpty(),
@@ -235,17 +235,17 @@ internal fun AudioPickerScreen(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 !granted -> AccessNeeded(
-                    text = "لعرض الموسيقى داخل التطبيق يحتاج أندرويد إذنك بقراءتها. التطبيق لا يرفع شيئًا إلى الإنترنت.",
-                    button = "السماح",
+                    text = tr("لعرض الموسيقى داخل التطبيق يحتاج أندرويد إذنك بقراءتها. التطبيق لا يرفع شيئًا إلى الإنترنت.", "To show music inside the app, Android needs your permission to read it. The app uploads nothing to the internet."),
+                    button = tr("السماح", "Allow"),
                     onGrant = { permissionLauncher.launch(AudioAccess.permission()) },
                     onSettings = if (denied) ({ context.startActivity(WifiHelper.appSettingsIntent(context)) }) else null
                 )
                 all == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 all.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("لا توجد ملفات صوتية على هذا الجهاز")
+                    Text(tr("لا توجد ملفات صوتية على هذا الجهاز", "No audio files on this device"))
                 }
                 showingSongs && shown.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(if (searching) "لا توجد نتائج مطابقة للبحث" else "لا توجد ملفات صوتية في هذا المجلد")
+                    Text(if (searching) tr("لا توجد نتائج مطابقة للبحث", "No results match your search") else tr("لا توجد ملفات صوتية في هذا المجلد", "No audio files in this folder"))
                 }
                 showingSongs -> SongList(
                     songs = shown,
@@ -277,7 +277,7 @@ internal fun AudioPickerScreen(
 
         if (!embedded) {
             Button(onClick = onClose, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                Text("تم (${selection.uris.size} محدد)")
+                Text(tr("تم (${selection.uris.size} محدد)", "Done (${selection.uris.size} selected)"))
             }
         }
     }
@@ -336,11 +336,11 @@ internal fun AudioCover(
 
 /** "12 ملف" in the right Arabic form (one, two, 3-10, 11-99, the rest), as Vid2Audio writes it. */
 private fun songCountText(n: Int): String = when {
-    n == 1 -> "ملف واحد"
-    n == 2 -> "ملفان"
-    n % 100 in 3..10 -> "$n ملفات"
-    n % 100 in 11..99 -> "$n ملفاً"
-    else -> "$n ملف"
+    n == 1 -> tr("ملف واحد", "1 file")
+    n == 2 -> tr("ملفان", "2 files")
+    n % 100 in 3..10 -> tr("$n ملفات", "$n files")
+    n % 100 in 11..99 -> tr("$n ملفاً", "$n files")
+    else -> tr("$n ملف", "$n files")
 }
 
 @Composable
@@ -351,14 +351,14 @@ private fun AudioSearchField(query: String, onChange: (String) -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp, vertical = 4.dp),
-        placeholder = { Text("بحث باسم الملف…", style = MaterialTheme.typography.bodyMedium) },
+        placeholder = { Text(tr("بحث باسم الملف…", "Search by file name…"), style = MaterialTheme.typography.bodyMedium) },
         leadingIcon = {
             Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         },
         trailingIcon = if (query.isNotEmpty()) {
             {
                 IconButton(onClick = { onChange("") }) {
-                    Icon(Icons.Default.Clear, contentDescription = "مسح")
+                    Icon(Icons.Default.Clear, contentDescription = tr("مسح", "Clear"))
                 }
             }
         } else null,
@@ -419,13 +419,13 @@ private fun FolderList(
                         )
                     }
                     Text(
-                        if (picked > 0) "${songCountText(folder.items.size)} • محدد $picked" else songCountText(folder.items.size),
+                        if (picked > 0) tr("${songCountText(folder.items.size)} • محدد $picked", "${songCountText(folder.items.size)} • $picked selected") else songCountText(folder.items.size),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (selecting) {
-                    TextButton(onClick = { onOpen(folder) }) { Text("فتح") }
+                    TextButton(onClick = { onOpen(folder) }) { Text(tr("فتح", "Open")) }
                     // only shows the state: the tap is handled by the whole row
                     TriStateCheckbox(
                         state = when {
@@ -481,7 +481,7 @@ private fun SongList(
                             .background(Color.Black.copy(alpha = 0.55f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = "تشغيل", tint = Color.White, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.PlayArrow, contentDescription = tr("تشغيل", "Play"), tint = Color.White, modifier = Modifier.size(14.dp))
                     }
                 }
                 Spacer(Modifier.width(12.dp))

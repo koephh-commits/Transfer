@@ -155,7 +155,7 @@ internal fun FileBrowserScreen(
     }
     LaunchedEffect(Unit) {
         if (initialFilter == FileCategoryFilter.DOCUMENTS && dir == null) {
-            val docs = shortcuts.firstOrNull { it.label == "المستندات" || it.dir.name.equals("Documents", ignoreCase = true) }
+            val docs = shortcuts.firstOrNull { it.label == tr("المستندات", "Documents") || it.dir.name.equals("Documents", ignoreCase = true) }
             if (docs != null) {
                 dir = docs.dir
                 home = docs.dir
@@ -235,7 +235,7 @@ internal fun FileBrowserScreen(
     val filesAction: PickerMenuAction? =
         if (access && shownDir != null && covering == null && filePaths.isNotEmpty()) {
             val allFiles = ticks.allSelected(filePaths)
-            PickerMenuAction(if (allFiles) "إلغاء الملفات" else "تحديد الملفات") {
+            PickerMenuAction(if (allFiles) tr("إلغاء الملفات", "Cancel files") else tr("تحديد الملفات", "Select files")) {
                 commit(if (allFiles) ticks.deselectAll(filePaths) else ticks.selectAll(filePaths))
             }
         } else {
@@ -244,7 +244,7 @@ internal fun FileBrowserScreen(
 
     Column(Modifier.fillMaxSize()) {
         PickerToolbar(
-            title = "الملفات",
+            title = tr("الملفات", "Files"),
             selecting = selecting,
             pickedCount = selection.uris.size + selection.paths.size,
             canSelectAll = selectable.isNotEmpty(),
@@ -286,7 +286,7 @@ internal fun FileBrowserScreen(
                 }
             }
             Text(
-                dir?.absolutePath ?: "اختر مكان التخزين",
+                dir?.absolutePath ?: tr("اختر مكان التخزين", "Choose storage"),
                 style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -300,11 +300,11 @@ internal fun FileBrowserScreen(
             when {
                 !access -> AccessNeeded(
                     text = if (Build.VERSION.SDK_INT >= 30) {
-                        "لعرض ملفات الجهاز داخل التطبيق يحتاج أندرويد تفعيل «الوصول إلى كل الملفات». ستُفتح صفحة إعدادات: فعّل المفتاح لهذا التطبيق ثم ارجع."
+                        tr("لعرض ملفات الجهاز داخل التطبيق يحتاج أندرويد تفعيل «الوصول إلى كل الملفات». ستُفتح صفحة إعدادات: فعّل المفتاح لهذا التطبيق ثم ارجع.", "To show device files inside the app, Android needs “All files access”. A settings page will open: turn on the switch for this app, then come back.")
                     } else {
-                        "لعرض ملفات الجهاز داخل التطبيق يحتاج أندرويد إذنك بقراءة التخزين."
+                        tr("لعرض ملفات الجهاز داخل التطبيق يحتاج أندرويد إذنك بقراءة التخزين.", "To show device files inside the app, Android needs your permission to read storage.")
                     },
-                    button = if (Build.VERSION.SDK_INT >= 30) "فتح الإعدادات" else "السماح",
+                    button = if (Build.VERSION.SDK_INT >= 30) tr("فتح الإعدادات", "Open settings") else tr("السماح", "Allow"),
                     onGrant = { requestAccess() },
                     onSettings = if (denied) ({ context.startActivity(WifiHelper.appSettingsIntent(context)) }) else null
                 )
@@ -320,7 +320,7 @@ internal fun FileBrowserScreen(
                     if (shortcuts.isNotEmpty()) {
                         item(key = "shortcuts-title") {
                             Text(
-                                "اختصارات سريعة",
+                                tr("اختصارات سريعة", "Quick shortcuts"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(top = 16.dp, bottom = 8.dp, start = 4.dp)
@@ -328,12 +328,12 @@ internal fun FileBrowserScreen(
                         }
                         items(shortcuts, key = { "s" + it.dir.absolutePath }) { place ->
                             val (icon, tint) = when (place.label) {
-                                "المستندات" -> Icons.Default.Description to Color(0xFFEF4444)
-                                "التنزيلات" -> Icons.Default.FileDownload to Color(0xFF2563EB)
-                                "الصور" -> Icons.Default.Image to Color(0xFF06B6D4)
-                                "الكاميرا" -> Icons.Default.Image to Color(0xFF10B981)
-                                "الأفلام" -> Icons.Default.Movie to Color(0xFF8B5CF6)
-                                "الموسيقى" -> Icons.Default.MusicNote to Color(0xFFEC4899)
+                                tr("المستندات", "Documents") -> Icons.Default.Description to Color(0xFFEF4444)
+                                tr("التنزيلات", "Downloads") -> Icons.Default.FileDownload to Color(0xFF2563EB)
+                                tr("الصور", "Pictures") -> Icons.Default.Image to Color(0xFF06B6D4)
+                                tr("الكاميرا", "Camera") -> Icons.Default.Image to Color(0xFF10B981)
+                                tr("الأفلام", "Movies") -> Icons.Default.Movie to Color(0xFF8B5CF6)
+                                tr("الموسيقى", "Music") -> Icons.Default.MusicNote to Color(0xFFEC4899)
                                 else -> Icons.Default.Folder to Color(0xFFF59E0B)
                             }
                             PlaceRow(
@@ -346,11 +346,11 @@ internal fun FileBrowserScreen(
                 }
                 loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 unreadable -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                    Text("تعذّر قراءة هذا المجلد. أندرويد يمنع الوصول إلى بعض المجلدات مثل بيانات التطبيقات الأخرى.", textAlign = TextAlign.Center)
+                    Text(tr("تعذّر قراءة هذا المجلد. أندرويد يمنع الوصول إلى بعض المجلدات مثل بيانات التطبيقات الأخرى.", "Couldn’t read this folder. Android blocks some folders, such as other apps’ data."), textAlign = TextAlign.Center)
                 }
                 entries.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        if (currentFilter == FileCategoryFilter.DOCUMENTS) "لا توجد مستندات في هذا المجلد" else "المجلد فارغ",
+                        if (currentFilter == FileCategoryFilter.DOCUMENTS) tr("لا توجد مستندات في هذا المجلد", "No documents in this folder") else tr("المجلد فارغ", "Folder is empty"),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -362,7 +362,7 @@ internal fun FileBrowserScreen(
                         val modified = remember(path) { dateFormat.format(Date(file.lastModified())) }
                         val picked = covering != null || path in selection.paths
                         val details = if (isDir) modified else Formatter.formatFileSize(context, file.length()) + " • " + modified
-                        val subtitle = if (covering != null) details + " • ضمن مجلد محدد" else details
+                        val subtitle = if (covering != null) details + tr(" • ضمن مجلد محدد", " • inside a selected folder") else details
                         val vectorIcon = DocTypes.vectorIconFor(file.name, isDir)
                         val iconColor = DocTypes.colorFor(file.name, isDir)
 
@@ -398,7 +398,7 @@ internal fun FileBrowserScreen(
                                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (isDir && selecting && allowFolders && covering == null) {
-                                TextButton(onClick = { dir = file }) { Text("فتح") }
+                                TextButton(onClick = { dir = file }) { Text(tr("فتح", "Open")) }
                             }
                             if (!isDir || allowFolders) {
                                 Checkbox(
@@ -415,7 +415,7 @@ internal fun FileBrowserScreen(
 
         if (!embedded) {
             Button(onClick = onClose, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                Text("تم (${selection.uris.size + selection.paths.size} محدد)", fontSize = 18.sp)
+                Text(tr("تم (${selection.uris.size + selection.paths.size} محدد)", "Done (${selection.uris.size + selection.paths.size} selected)"), fontSize = 18.sp)
             }
         }
     }

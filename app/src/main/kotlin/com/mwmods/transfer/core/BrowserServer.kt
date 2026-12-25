@@ -267,7 +267,7 @@ class BrowserServer(
             // the address was typed without its secret last part (or an old one was used): say so, without revealing it
             respondText(
                 out, 404, "Not Found",
-                "Not found\n\nالرابط غير كامل: افتح الرابط كما يظهر على شاشة الهاتف بالكامل (بما فيه الجزء الأخير منه)، أو امسح رمز QR."
+                "Not found\n\nالرابط غير كامل: افتح الرابط كما يظهر على شاشة الهاتف بالكامل (بما فيه الجزء الأخير منه)، أو امسح رمز QR.\n\nThe link is incomplete: open the whole link shown on the phone, or scan the QR code."
             )
             return
         }
@@ -289,7 +289,10 @@ class BrowserServer(
             methodNotAllowed(out)
             return
         }
-        respond(out, 200, "OK", "text/html; charset=utf-8", BrowserPage.html.toByteArray(Charsets.UTF_8))
+        // the page follows the language of the visiting browser, not of this phone
+        val language = req.headers["accept-language"].orEmpty().trim().lowercase()
+        val page = if (language.isEmpty() || language.startsWith("ar")) BrowserPage.html else BrowserPage.englishHtml
+        respond(out, 200, "OK", "text/html; charset=utf-8", page.toByteArray(Charsets.UTF_8))
     }
 
     private fun knownClient(req: Request, out: OutputStream): BrowserClient? {

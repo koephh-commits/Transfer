@@ -86,13 +86,13 @@ internal object AppStatus {
         val intent = context.packageManager.getLaunchIntentForPackage(packageName)
         if (intent == null) {
             InstallEvents.forget(packageName)   // it is not there any more: the button goes back to "install"
-            Toast.makeText(context, "تعذّر فتح التطبيق: لا توجد له واجهة تشغيل أو لم يعد مثبتًا", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, tr("تعذّر فتح التطبيق: لا توجد له واجهة تشغيل أو لم يعد مثبتًا", "Couldn’t open the app: it has no launch screen or is no longer installed"), Toast.LENGTH_LONG).show()
             return
         }
         try {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
-            Toast.makeText(context, "تعذّر فتح التطبيق", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, tr("تعذّر فتح التطبيق", "Couldn’t open the app"), Toast.LENGTH_LONG).show()
         }
     }
 }
@@ -111,12 +111,12 @@ internal object AppInstalls {
             try {
                 work(installer)
             } catch (e: Exception) {
-                val reason = e.message?.takeIf { it.isNotBlank() } ?: "تعذّر تجهيز ملفات التثبيت"
+                val reason = e.message?.takeIf { it.isNotBlank() } ?: tr("تعذّر تجهيز ملفات التثبيت", "Couldn’t prepare the install files")
                 if (packageName.isEmpty()) {
                     // no row to show it on (the package is unknown): say it in a message
                     val app = context.applicationContext
                     Handler(Looper.getMainLooper()).post {
-                        Toast.makeText(app, "فشل التثبيت: $reason", Toast.LENGTH_LONG).show()
+                        Toast.makeText(app, tr("فشل التثبيت: $reason", "Installation failed: $reason"), Toast.LENGTH_LONG).show()
                     }
                 } else {
                     InstallEvents.failed(packageName, reason)
@@ -152,7 +152,7 @@ internal fun AppActionButton(action: AppAction, onClick: () -> Unit, modifier: M
         AppAction.INSTALLING -> Button(onClick = {}, enabled = false, modifier = modifier, shape = shape) {
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
-            Text("جارٍ التثبيت…")
+            Text(tr("جارٍ التثبيت…", "Installing…"))
         }
         AppAction.RETRY -> Button(
             onClick = onClick,
@@ -162,14 +162,14 @@ internal fun AppActionButton(action: AppAction, onClick: () -> Unit, modifier: M
                 containerColor = MaterialTheme.colorScheme.error,
                 contentColor = MaterialTheme.colorScheme.onError
             )
-        ) { Text("إعادة المحاولة") }
+        ) { Text(tr("إعادة المحاولة", "Retry")) }
         AppAction.OPEN -> Button(
             onClick = onClick,
             modifier = modifier,
             shape = shape,
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981), contentColor = Color.White)
-        ) { Text("فتح") }
-        AppAction.UPDATE -> Button(onClick = onClick, modifier = modifier, shape = shape) { Text("تحديث") }
-        AppAction.INSTALL -> Button(onClick = onClick, modifier = modifier, shape = shape) { Text("تثبيت") }
+        ) { Text(tr("فتح", "Open")) }
+        AppAction.UPDATE -> Button(onClick = onClick, modifier = modifier, shape = shape) { Text(tr("تحديث", "Update")) }
+        AppAction.INSTALL -> Button(onClick = onClick, modifier = modifier, shape = shape) { Text(tr("تثبيت", "Install")) }
     }
 }

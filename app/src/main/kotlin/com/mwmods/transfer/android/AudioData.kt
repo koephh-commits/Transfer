@@ -55,7 +55,7 @@ internal class AudioFolder(val path: String, val items: List<AudioItem>) {
     val newestSec: Long = items.maxOf { it.dateAddedSec }
 
     companion object {
-        const val ROOT_NAME = "التخزين الداخلي"
+        val ROOT_NAME: String get() = tr("التخزين الداخلي", "Internal storage")
     }
 }
 

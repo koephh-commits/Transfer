@@ -79,35 +79,35 @@ internal object CrashLog {
     fun foreground(on: Boolean) {
         val ctx = app ?: return
         prefs(ctx).edit().putBoolean(K_FOREGROUND, on).apply()
-        note(if (on) "التطبيق ظهر على الشاشة" else "التطبيق غادر الشاشة")
+        note(if (on) tr("التطبيق ظهر على الشاشة", "App came to the screen") else tr("التطبيق غادر الشاشة", "App left the screen"))
     }
 
     /** The transfer service is running / stopped. */
     fun service(on: Boolean) {
         val ctx = app ?: return
         prefs(ctx).edit().putBoolean(K_SERVICE, on).apply()
-        note(if (on) "بدأت خدمة النقل" else "توقفت خدمة النقل")
+        note(if (on) tr("بدأت خدمة النقل", "Transfer service started") else tr("توقفت خدمة النقل", "Transfer service stopped"))
     }
 
     /** The transfer state changed (called for every state; only a change of kind is written down). */
     fun state(name: String) {
         if (name == lastState) return
         lastState = name
-        note("الحالة: $name")
+        note(tr("الحالة: $name", "State: $name"))
     }
 
     /** The system warns that memory is short. [level] is ComponentCallbacks2.TRIM_MEMORY_*. */
     fun trim(level: Int) {
         if (level < 10) return
         val meaning = when {
-            level >= 80 -> "التطبيق من أول المرشحين للإغلاق"
-            level >= 60 -> "التطبيق في الخلفية والذاكرة قاربت النفاد"
-            level >= 40 -> "التطبيق في الخلفية"
-            level >= 20 -> "الواجهة اختفت"
-            level >= 15 -> "نقص حاد وهو يعمل"
-            else -> "نقص ذاكرة وهو يعمل"
+            level >= 80 -> tr("التطبيق من أول المرشحين للإغلاق", "App is first in line to be closed")
+            level >= 60 -> tr("التطبيق في الخلفية والذاكرة قاربت النفاد", "App is in the background and memory is almost full")
+            level >= 40 -> tr("التطبيق في الخلفية", "App is in the background")
+            level >= 20 -> tr("الواجهة اختفت", "UI hidden")
+            level >= 15 -> tr("نقص حاد وهو يعمل", "Critically low while running")
+            else -> tr("نقص ذاكرة وهو يعمل", "Low memory while running")
         }
-        note("ضغط على الذاكرة (مستوى $level): $meaning")
+        note(tr("ضغط على الذاكرة (مستوى $level): $meaning", "Memory pressure (level $level): $meaning"))
     }
 
     /** One line in the list of recent events (kept in memory and, for the next start, in the preferences). */
@@ -135,7 +135,7 @@ internal object CrashLog {
     fun error(what: String, error: Throwable) {
         val ctx = app ?: return
         try {
-            append(ctx, "خطأ تم التعامل معه: $what", trace(error))
+            append(ctx, tr("خطأ تم التعامل معه: $what", "Handled error: $what"), trace(error))
         } catch (_: Throwable) {
         }
     }
@@ -166,7 +166,7 @@ internal object CrashLog {
 
     /** Version, Android and phone: what a report needs to be understood. */
     fun environment(context: Context): String =
-        "الإصدار " + versionName(context) + " (" + versionCode(context) + ") • أندرويد " + Build.VERSION.RELEASE +
+        tr("الإصدار ", "Version ") + versionName(context) + " (" + versionCode(context) + tr(") • أندرويد ", ") • Android ") + Build.VERSION.RELEASE +
             " (API " + Build.VERSION.SDK_INT + ") • " + Build.MANUFACTURER + " " + Build.MODEL
 
     /**
@@ -191,16 +191,16 @@ internal object CrashLog {
         // first the flag (so the next start does not report this as a silent kill), by commit: the process dies next
         prefs(ctx).edit().putBoolean(K_CRASHED, true).commit()
         val body = StringBuilder()
-        body.append("الخيط: ").append(thread.name).append('\n')
+        body.append(tr("الخيط: ", "Thread: ")).append(thread.name).append('\n')
         body.append(memoryLine(ctx)).append('\n')
-        if (lastState.isNotEmpty()) body.append("آخر حالة: ").append(lastState).append('\n')
+        if (lastState.isNotEmpty()) body.append(tr("آخر حالة: ", "Last state: ")).append(lastState).append('\n')
         val events = synchronized(lock) { recent.toList() }
         if (events.isNotEmpty()) {
-            body.append("آخر الأحداث:\n")
+            body.append(tr("آخر الأحداث:\n", "Recent events:\n"))
             events.forEach { body.append("  ").append(it).append('\n') }
         }
         body.append('\n').append(trace(error))
-        append(ctx, "انهيار (خطأ برمجي غير متوقع)", body.toString())
+        append(ctx, tr("انهيار (خطأ برمجي غير متوقع)", "Crash (unexpected code error)"), body.toString())
         bumpUnseen(ctx)
     }
 
@@ -222,16 +222,16 @@ internal object CrashLog {
         if (crashed || at == 0L || !(onScreen || moving) || !sameVersion || !sameBoot) return
 
         val body = StringBuilder()
-        body.append("آخر نشاط مسجّل: ").append(formatTime(at)).append('\n')
+        body.append(tr("آخر نشاط مسجّل: ", "Last recorded activity: ")).append(formatTime(at)).append('\n')
         val state = buildList {
-            if (onScreen) add("مفتوحاً على الشاشة")
-            if (moving) add("وخدمة النقل تعمل")
+            if (onScreen) add(tr("مفتوحاً على الشاشة", "open on screen"))
+            if (moving) add(tr("وخدمة النقل تعمل", "with the transfer service running"))
         }
-        body.append("حالته وقتها: ").append(state.joinToString(" ")).append('\n')
-        if (memory.isNotEmpty()) body.append("آخر قياس للذاكرة: ").append(memory).append('\n')
-        if (events.isNotEmpty()) body.append("آخر الأحداث قبل الإغلاق:\n").append(events.prependIndent("  ")).append('\n')
-        body.append("لا يوجد خطأ برمجي مسجّل: أنهى النظام أو المستخدم العملية. راجع الأسباب المحتملة في أعلى الشاشة.")
-        append(ctx, "إغلاق مفاجئ بدون خطأ برمجي", body.toString())
+        body.append(tr("حالته وقتها: ", "State at the time: ")).append(state.joinToString(" ")).append('\n')
+        if (memory.isNotEmpty()) body.append(tr("آخر قياس للذاكرة: ", "Last memory reading: ")).append(memory).append('\n')
+        if (events.isNotEmpty()) body.append(tr("آخر الأحداث قبل الإغلاق:\n", "Last events before closing:\n")).append(events.prependIndent("  ")).append('\n')
+        body.append(tr("لا يوجد خطأ برمجي مسجّل: أنهى النظام أو المستخدم العملية. راجع الأسباب المحتملة في أعلى الشاشة.", "No code error recorded: the system or the user ended the process. See the possible causes at the top of the screen."))
+        append(ctx, tr("إغلاق مفاجئ بدون خطأ برمجي", "Sudden close without a code error"), body.toString())
         bumpUnseen(ctx)
     }
 
@@ -263,8 +263,8 @@ internal object CrashLog {
         val rt = Runtime.getRuntime()
         val info = ActivityManager.MemoryInfo()
         (ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
-        "ذاكرة التطبيق " + (rt.totalMemory() - rt.freeMemory()) / mb + "/" + rt.maxMemory() / mb + " ميجا • المتاح في الهاتف " +
-            info.availMem / mb + " من " + info.totalMem / mb + " ميجا" + (if (info.lowMemory) " (نقص ذاكرة!)" else "")
+        tr("ذاكرة التطبيق ", "App memory ") + (rt.totalMemory() - rt.freeMemory()) / mb + "/" + rt.maxMemory() / mb + tr(" ميجا • المتاح في الهاتف ", " MB • Free on phone ") +
+            info.availMem / mb + tr(" من ", " of ") + info.totalMem / mb + tr(" ميجا", " MB") + (if (info.lowMemory) tr(" (نقص ذاكرة!)", " (low memory!)") else "")
     } catch (e: Throwable) {
         ""
     }
@@ -289,7 +289,7 @@ internal object CrashLog {
     private fun exitReasons(ctx: Context): String {
         val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val list = am.getHistoricalProcessExitReasons(null, 0, 8)
-        if (list.isEmpty()) return "لا يوجد سجل بعد."
+        if (list.isEmpty()) return tr("لا يوجد سجل بعد.", "No log yet.")
         val out = StringBuilder()
         for (info in list) {
             out.append(formatTime(info.timestamp)).append(" — ").append(reasonText(info.reason))
@@ -301,29 +301,29 @@ internal object CrashLog {
     }
 
     private fun reasonText(reason: Int): String = when (reason) {
-        android.app.ApplicationExitInfo.REASON_EXIT_SELF -> "التطبيق أنهى نفسه"
-        android.app.ApplicationExitInfo.REASON_SIGNALED -> "قُتلت العملية بإشارة من النظام"
-        android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "أغلقه النظام بسبب نقص الذاكرة"
-        android.app.ApplicationExitInfo.REASON_CRASH -> "انهيار (خطأ برمجي)"
-        android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "انهيار في مكتبة أصلية (native)"
-        android.app.ApplicationExitInfo.REASON_ANR -> "التطبيق لم يستجب (ANR)"
-        android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "فشل بدء التطبيق"
-        android.app.ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "تغيير في الأذونات"
-        android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "استهلاك مفرط للموارد"
-        android.app.ApplicationExitInfo.REASON_USER_REQUESTED -> "أغلقه المستخدم (سحبه من التطبيقات الأخيرة أو إيقاف إجباري)"
-        android.app.ApplicationExitInfo.REASON_USER_STOPPED -> "أوقفه المستخدم"
-        android.app.ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "انتهت عملية يعتمد عليها"
-        android.app.ApplicationExitInfo.REASON_OTHER -> "سبب آخر"
-        android.app.ApplicationExitInfo.REASON_UNKNOWN -> "سبب غير معروف"
-        else -> "رمز السبب $reason"
+        android.app.ApplicationExitInfo.REASON_EXIT_SELF -> tr("التطبيق أنهى نفسه", "The app exited by itself")
+        android.app.ApplicationExitInfo.REASON_SIGNALED -> tr("قُتلت العملية بإشارة من النظام", "The process was killed by a system signal")
+        android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> tr("أغلقه النظام بسبب نقص الذاكرة", "Closed by the system due to low memory")
+        android.app.ApplicationExitInfo.REASON_CRASH -> tr("انهيار (خطأ برمجي)", "Crash (code error)")
+        android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> tr("انهيار في مكتبة أصلية (native)", "Crash in a native library")
+        android.app.ApplicationExitInfo.REASON_ANR -> tr("التطبيق لم يستجب (ANR)", "App not responding (ANR)")
+        android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> tr("فشل بدء التطبيق", "App failed to start")
+        android.app.ApplicationExitInfo.REASON_PERMISSION_CHANGE -> tr("تغيير في الأذونات", "Permissions changed")
+        android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> tr("استهلاك مفرط للموارد", "Excessive resource use")
+        android.app.ApplicationExitInfo.REASON_USER_REQUESTED -> tr("أغلقه المستخدم (سحبه من التطبيقات الأخيرة أو إيقاف إجباري)", "Closed by the user (swiped from recent apps or force stopped)")
+        android.app.ApplicationExitInfo.REASON_USER_STOPPED -> tr("أوقفه المستخدم", "Stopped by the user")
+        android.app.ApplicationExitInfo.REASON_DEPENDENCY_DIED -> tr("انتهت عملية يعتمد عليها", "A process it depends on ended")
+        android.app.ApplicationExitInfo.REASON_OTHER -> tr("سبب آخر", "Other reason")
+        android.app.ApplicationExitInfo.REASON_UNKNOWN -> tr("سبب غير معروف", "Unknown reason")
+        else -> tr("رمز السبب $reason", "Reason code $reason")
     }
 
     private fun importanceText(importance: Int): String = when {
-        importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND -> "كان ظاهراً على الشاشة"
-        importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE -> "كان ينفذ خدمة أمامية (نقل جارٍ)"
-        importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE -> "كان مرئياً"
-        importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE -> "كان يعمل كخدمة في الخلفية"
-        else -> "كان في الخلفية"
+        importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND -> tr("كان ظاهراً على الشاشة", "Was visible on screen")
+        importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE -> tr("كان ينفذ خدمة أمامية (نقل جارٍ)", "Was running a foreground service (transfer in progress)")
+        importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE -> tr("كان مرئياً", "Was visible")
+        importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE -> tr("كان يعمل كخدمة في الخلفية", "Was running as a background service")
+        else -> tr("كان في الخلفية", "Was in the background")
     }
 }
 
@@ -342,6 +342,6 @@ class TransferApp : Application() {
     @Suppress("OVERRIDE_DEPRECATION")
     override fun onLowMemory() {
         super.onLowMemory()
-        CrashLog.note("النظام أعلن نقص الذاكرة (onLowMemory)")
+        CrashLog.note(tr("النظام أعلن نقص الذاكرة (onLowMemory)", "The system reported low memory (onLowMemory)"))
     }
 }

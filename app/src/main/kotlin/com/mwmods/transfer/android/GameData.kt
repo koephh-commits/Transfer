@@ -36,9 +36,11 @@ import java.io.OutputStream
  * Which of these applies is decided in one place: core/DataAccessPolicy.kt.
  */
 
-enum class DataArea(val dirName: String, val kind: GroupKind, val label: String) {
-    OBB("obb", GroupKind.OBB, "OBB"),
-    DATA("data", GroupKind.APP_DATA, "بيانات");
+enum class DataArea(val dirName: String, val kind: GroupKind, private val ar: String, private val en: String) {
+    OBB("obb", GroupKind.OBB, "OBB", "OBB"),
+    DATA("data", GroupKind.APP_DATA, "بيانات", "Data");
+
+    val label: String get() = tr(ar, en)
 
     companion object {
         fun of(kind: GroupKind): DataArea? = values().firstOrNull { it.kind == kind }

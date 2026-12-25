@@ -105,7 +105,7 @@ internal fun MediaPreview(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.5f)),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onClose) { Text("رجوع", color = Color.White) }
+                TextButton(onClick = onClose) { Text(tr("رجوع", "Back"), color = Color.White) }
                 Text(
                     "${page + 1} / ${items.size}",
                     color = Color.White,
@@ -138,9 +138,9 @@ internal fun MediaPreview(
                 )
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { onToggle(current) }, modifier = Modifier.weight(1f)) {
-                        Text(if (picked) "✓ محدد (إلغاء)" else "تحديد")
+                        Text(if (picked) tr("✓ محدد (إلغاء)", "✓ Selected (undo)") else tr("تحديد", "Select"))
                     }
-                    Button(onClick = onDone, modifier = Modifier.weight(1f)) { Text("تم ($pickedCount محدد)") }
+                    Button(onClick = onDone, modifier = Modifier.weight(1f)) { Text(tr("تم ($pickedCount محدد)", "Done ($pickedCount selected)")) }
                 }
             }
         }

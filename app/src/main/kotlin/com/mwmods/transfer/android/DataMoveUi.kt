@@ -37,13 +37,13 @@ import androidx.compose.ui.unit.sp
 import com.mwmods.transfer.core.DataAccess
 
 private fun statusOf(w: WaitingData, p: MoveProgress?): String = when {
-    w.needsInstallPermission -> "يحتاج إذن «تثبيت تطبيقات غير معروفة» لينقل ملفات OBB"
-    w.installerNotReady -> "النظام لم يسمح بالكتابة بعد: إن كان الإذن ممنوحاً فأغلق التطبيق تماماً وافتحه من جديد"
-    w.halted -> "توقّف النقل"
-    w.access != DataAccess.INSTALLER && !w.installed -> "بانتظار تثبيت التطبيق، ثم يُنقل تلقائياً"
-    w.needsGrant -> "يحتاج إذن الوصول إلى مجلد التطبيق"
-    p != null && p.key == w.key -> "جارٍ النقل…"
-    else -> "جاهز للنقل"
+    w.needsInstallPermission -> tr("يحتاج إذن «تثبيت تطبيقات غير معروفة» لينقل ملفات OBB", "Needs the “Install unknown apps” permission to move OBB files")
+    w.installerNotReady -> tr("النظام لم يسمح بالكتابة بعد: إن كان الإذن ممنوحاً فأغلق التطبيق تماماً وافتحه من جديد", "The system hasn’t allowed writing yet: if the permission is granted, close the app completely and open it again")
+    w.halted -> tr("توقّف النقل", "Move stopped")
+    w.access != DataAccess.INSTALLER && !w.installed -> tr("بانتظار تثبيت التطبيق، ثم يُنقل تلقائياً", "Waiting for the app to be installed, then it moves automatically")
+    w.needsGrant -> tr("يحتاج إذن الوصول إلى مجلد التطبيق", "Needs access to the app’s folder")
+    p != null && p.key == w.key -> tr("جارٍ النقل…", "Moving…")
+    else -> tr("جاهز للنقل", "Ready to move")
 }
 
 /**
@@ -66,7 +66,7 @@ internal fun PendingDataPanel(modifier: Modifier = Modifier) {
             val uri = result.data?.data
             val ok = uri != null && SafAccess.persist(context, target.group.area, target.group.pkg, uri)
             if (!ok) {
-                Toast.makeText(context, "لم يُمنح المجلد، لن يبدأ النقل", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, tr("لم يُمنح المجلد، لن يبدأ النقل", "Folder not granted, the move won’t start"), Toast.LENGTH_LONG).show()
             }
             DataMover.refresh(context)
         }
@@ -88,7 +88,7 @@ internal fun PendingDataPanel(modifier: Modifier = Modifier) {
                 .padding(14.dp)
         ) {
             Text(
-                "🎮 بيانات الألعاب وOBB",
+                tr("🎮 بيانات الألعاب وOBB", "🎮 Game data and OBB"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleSmall
@@ -98,7 +98,7 @@ internal fun PendingDataPanel(modifier: Modifier = Modifier) {
             val fraction = if (p.totalBytes > 0) (p.doneBytes.toFloat() / p.totalBytes).coerceIn(0f, 1f) else 0f
             Spacer(Modifier.height(8.dp))
             Text(
-                "جارٍ نقل «" + p.label + "» (" + (p.index + 1) + "/" + p.count + ") • " + (fraction * 100).toInt() + "%",
+                tr("جارٍ نقل «", "Moving “") + p.label + tr("» (", "” (") + (p.index + 1) + "/" + p.count + ") • " + (fraction * 100).toInt() + "%",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -106,11 +106,11 @@ internal fun PendingDataPanel(modifier: Modifier = Modifier) {
             LinearProgressIndicator(progress = fraction, modifier = Modifier.fillMaxWidth().height(8.dp))
             Spacer(Modifier.height(4.dp))
             Text(
-                Formatter.formatFileSize(context, p.doneBytes) + " من " + Formatter.formatFileSize(context, p.totalBytes),
+                Formatter.formatFileSize(context, p.doneBytes) + tr(" من ", " of ") + Formatter.formatFileSize(context, p.totalBytes),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
-            TextButton(onClick = { DataMover.cancel(context) }) { Text("إيقاف النقل") }
+            TextButton(onClick = { DataMover.cancel(context) }) { Text(tr("إيقاف النقل", "Stop moving")) }
         }
 
         for (w in waiting) {
@@ -134,23 +134,23 @@ internal fun PendingDataPanel(modifier: Modifier = Modifier) {
                     // Android 13+: one switch in the system settings; coming back to the app starts the move
                     Button(onClick = {
                         DataMover.resume(context, w.key)
-                        Toast.makeText(context, "فعّل «السماح من هذا المصدر» ثم ارجع إلى التطبيق", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, tr("فعّل «السماح من هذا المصدر» ثم ارجع إلى التطبيق", "Enable “Allow from this source”, then return to the app"), Toast.LENGTH_LONG).show()
                         try {
                             context.startActivity(InstallerObb.settingsIntent(context))
                         } catch (e: Exception) {
-                            Toast.makeText(context, "تعذّر فتح الإعدادات", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, tr("تعذّر فتح الإعدادات", "Couldn’t open settings"), Toast.LENGTH_SHORT).show()
                         }
-                    }) { Text("السماح") }
+                    }) { Text(tr("السماح", "Allow")) }
                 } else if (w.installerNotReady) {
-                    TextButton(onClick = { DataMover.resume(context, w.key) }) { Text("تحقق") }
+                    TextButton(onClick = { DataMover.resume(context, w.key) }) { Text(tr("تحقق", "Check")) }
                 } else if (w.halted) {
-                    TextButton(onClick = { DataMover.resume(context, w.key) }) { Text("متابعة") }
+                    TextButton(onClick = { DataMover.resume(context, w.key) }) { Text(tr("متابعة", "Continue")) }
                 } else if (w.installed && w.needsGrant) {
                     Button(onClick = {
                         granting = w
                         Toast.makeText(
                             context,
-                            "اختر المجلد الظاهر ثم اضغط «استخدام هذا المجلد»",
+                            tr("اختر المجلد الظاهر ثم اضغط «استخدام هذا المجلد»", "Choose the folder shown, then tap “Use this folder”"),
                             Toast.LENGTH_LONG
                         ).show()
                         try {
@@ -158,7 +158,7 @@ internal fun PendingDataPanel(modifier: Modifier = Modifier) {
                         } catch (e: Exception) {
                             granting = null
                         }
-                    }) { Text("السماح") }
+                    }) { Text(tr("السماح", "Allow")) }
                 }
             }
         }
@@ -172,7 +172,7 @@ internal fun PendingDataPanel(modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
                 )
-                TextButton(onClick = { DataMover.clearMessage() }) { Text("حسناً") }
+                TextButton(onClick = { DataMover.clearMessage() }) { Text(tr("حسناً", "OK")) }
             }
         }
     }

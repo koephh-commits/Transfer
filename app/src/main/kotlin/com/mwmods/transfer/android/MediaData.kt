@@ -31,9 +31,17 @@ import kotlinx.coroutines.withContext
  * SendSelection.uris -> UriFileSource path unchanged (name, size, streaming).
  */
 
-internal enum class MediaKind(val label: String, val emptyText: String) {
-    IMAGES("الصور", "لا توجد صور على هذا الجهاز"),
-    VIDEOS("الفيديو", "لا توجد مقاطع فيديو على هذا الجهاز")
+internal enum class MediaKind(
+    private val ar: String,
+    private val en: String,
+    private val emptyAr: String,
+    private val emptyEn: String
+) {
+    IMAGES("الصور", "Pictures", "لا توجد صور على هذا الجهاز", "No pictures on this device"),
+    VIDEOS("الفيديو", "Videos", "لا توجد مقاطع فيديو على هذا الجهاز", "No videos on this device");
+
+    val label: String get() = tr(ar, en)
+    val emptyText: String get() = tr(emptyAr, emptyEn)
 }
 
 internal class MediaItem(
@@ -73,7 +81,7 @@ internal object MediaRepo {
     private const val C_BUCKET_ID = "bucket_id"
     private const val C_BUCKET_NAME = "bucket_display_name"
     private const val C_DURATION = "duration"
-    private const val UNNAMED = "بدون اسم"
+    private val UNNAMED: String get() = tr("بدون اسم", "Unnamed")
 
     /** Newest first. Slow on big libraries: call from a background thread. Returns albums, "all" first. */
     fun load(context: Context, kind: MediaKind): List<MediaAlbum> {
@@ -124,7 +132,7 @@ internal object MediaRepo {
         for (item in items) byBucket.getOrPut(item.bucketId) { ArrayList() }.add(item)
 
         val albums = ArrayList<MediaAlbum>()
-        albums.add(MediaAlbum(ALL_KEY, if (video) "كل الفيديوهات" else "كل الصور", items))
+        albums.add(MediaAlbum(ALL_KEY, if (video) tr("كل الفيديوهات", "All videos") else tr("كل الصور", "All pictures"), items))
         for ((bucketId, list) in byBucket) albums.add(MediaAlbum(bucketId, list[0].bucketName, list))
         return albums
     }

@@ -28,11 +28,13 @@ import java.io.File
 
 internal class StorageRoot(val label: String, val dir: File)
 
-internal enum class FileCategoryFilter(val label: String) {
-    ALL("الكل"),
-    DOCUMENTS("المستندات"),
-    MEDIA("الوسائط"),
-    ARCHIVES("المضغوطة")
+internal enum class FileCategoryFilter(private val ar: String, private val en: String) {
+    ALL("الكل", "All"),
+    DOCUMENTS("المستندات", "Documents"),
+    MEDIA("الوسائط", "Media"),
+    ARCHIVES("المضغوطة", "Archives");
+
+    val label: String get() = tr(ar, en)
 }
 
 internal object FileAccess {
@@ -54,7 +56,7 @@ internal object FileAccess {
         @Suppress("DEPRECATION")
         val primary = Environment.getExternalStorageDirectory()
         val out = ArrayList<StorageRoot>()
-        out.add(StorageRoot("التخزين الداخلي", primary))
+        out.add(StorageRoot(tr("التخزين الداخلي", "Internal storage"), primary))
         // the app-specific folder of every volume sits at <volume root>/Android/data/<package>/files
         for (dir in ContextCompat.getExternalFilesDirs(context, null)) {
             val path = dir?.absolutePath ?: continue
@@ -62,7 +64,7 @@ internal object FileAccess {
             if (cut <= 0) continue
             val root = File(path.substring(0, cut))
             if (out.none { it.dir.absolutePath == root.absolutePath }) {
-                out.add(StorageRoot("بطاقة الذاكرة (${root.name})", root))
+                out.add(StorageRoot(tr("بطاقة الذاكرة (${root.name})", "SD card (${root.name})"), root))
             }
         }
         return out.filter { it.dir.exists() }
@@ -73,12 +75,12 @@ internal object FileAccess {
         @Suppress("DEPRECATION")
         val primary = Environment.getExternalStorageDirectory()
         val wanted = listOf(
-            "Download" to "التنزيلات",
-            "DCIM" to "الكاميرا",
-            "Pictures" to "الصور",
-            "Movies" to "الأفلام",
-            "Music" to "الموسيقى",
-            "Documents" to "المستندات"
+            "Download" to tr("التنزيلات", "Downloads"),
+            "DCIM" to tr("الكاميرا", "Camera"),
+            "Pictures" to tr("الصور", "Pictures"),
+            "Movies" to tr("الأفلام", "Movies"),
+            "Music" to tr("الموسيقى", "Music"),
+            "Documents" to tr("المستندات", "Documents")
         )
         return wanted.map { (folder, label) -> StorageRoot(label, File(primary, folder)) }.filter { it.dir.isDirectory }
     }

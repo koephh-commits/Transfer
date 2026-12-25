@@ -76,7 +76,7 @@ class ApkInstaller(private val context: Context) {
         try {
             installer.openSession(sessionId).use { session ->
                 var count = 0
-                val input = resolver.openInputStream(archive) ?: throw IOException("تعذّر فتح الملف")
+                val input = resolver.openInputStream(archive) ?: throw IOException(tr("تعذّر فتح الملف", "Couldn’t open the file"))
                 ZipInputStream(input).use { zip ->
                     while (true) {
                         val entry = zip.nextEntry ?: break
@@ -90,7 +90,7 @@ class ApkInstaller(private val context: Context) {
                         count++
                     }
                 }
-                if (count == 0) throw IOException("لا توجد ملفات APK داخل الملف")
+                if (count == 0) throw IOException(tr("لا توجد ملفات APK داخل الملف", "No APK files inside this file"))
                 val intent = resultIntent(packageName)
                 var flags = PendingIntent.FLAG_UPDATE_CURRENT
                 if (Build.VERSION.SDK_INT >= 31) flags = flags or PendingIntent.FLAG_MUTABLE
@@ -116,7 +116,7 @@ class ApkInstaller(private val context: Context) {
         var committed = false
         try {
             installer.openSession(sessionId).use { session ->
-                val input = resolver.openInputStream(apk) ?: throw IOException("تعذّر فتح الملف")
+                val input = resolver.openInputStream(apk) ?: throw IOException(tr("تعذّر فتح الملف", "Couldn’t open the file"))
                 input.use { source ->
                     session.openWrite("base.apk", 0, -1).use { out ->
                         source.copyTo(out, 64 * 1024)
@@ -187,12 +187,12 @@ object InstallEvents {
     }
 
     fun succeeded(pkg: String) {
-        _last.value = "تم تثبيت التطبيق"
+        _last.value = tr("تم تثبيت التطبيق", "App installed")
         set(pkg, InstallState.Installed)
     }
 
     fun failed(pkg: String, reason: String) {
-        _last.value = "فشل التثبيت: $reason"
+        _last.value = tr("فشل التثبيت: $reason", "Installation failed: $reason")
         set(pkg, InstallState.Failed(reason))
     }
 
@@ -206,20 +206,20 @@ object InstallEvents {
 internal fun installFailureReason(status: Int, message: String?): String {
     val raw = message.orEmpty()
     return when {
-        status == PackageInstaller.STATUS_FAILURE_ABORTED -> "أُلغي التثبيت"
-        "VERSION_DOWNGRADE" in raw -> "النسخة المثبتة على هذا الجهاز أحدث من هذه النسخة"
+        status == PackageInstaller.STATUS_FAILURE_ABORTED -> tr("أُلغي التثبيت", "Installation cancelled")
+        "VERSION_DOWNGRADE" in raw -> tr("النسخة المثبتة على هذا الجهاز أحدث من هذه النسخة", "The version installed on this device is newer than this one")
         "UPDATE_INCOMPATIBLE" in raw || "SIGNATURE" in raw || status == PackageInstaller.STATUS_FAILURE_CONFLICT ->
-            "يتعارض مع نسخة مثبتة موقّعة بتوقيع مختلف: احذف النسخة الحالية ثم أعد المحاولة"
-        "NO_MATCHING_ABIS" in raw -> "التطبيق غير متوافق مع معالج هذا الجهاز"
-        "MISSING_SPLIT" in raw -> "ملفات التطبيق ناقصة (يلزم استلام كل الأجزاء)"
+            tr("يتعارض مع نسخة مثبتة موقّعة بتوقيع مختلف: احذف النسخة الحالية ثم أعد المحاولة", "Conflicts with an installed copy signed with a different key: uninstall it, then try again")
+        "NO_MATCHING_ABIS" in raw -> tr("التطبيق غير متوافق مع معالج هذا الجهاز", "The app is not compatible with this device’s processor")
+        "MISSING_SPLIT" in raw -> tr("ملفات التطبيق ناقصة (يلزم استلام كل الأجزاء)", "App files are missing (all parts must be received)")
         "INSUFFICIENT_STORAGE" in raw || status == PackageInstaller.STATUS_FAILURE_STORAGE ->
-            "لا توجد مساحة تخزين كافية على الجهاز"
-        status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "التطبيق غير متوافق مع هذا الجهاز أو إصدار أندرويد"
-        status == PackageInstaller.STATUS_FAILURE_INVALID -> "ملف التطبيق تالف أو غير مكتمل"
+            tr("لا توجد مساحة تخزين كافية على الجهاز", "Not enough storage space on the device")
+        status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> tr("التطبيق غير متوافق مع هذا الجهاز أو إصدار أندرويد", "The app is not compatible with this device or Android version")
+        status == PackageInstaller.STATUS_FAILURE_INVALID -> tr("ملف التطبيق تالف أو غير مكتمل", "The app file is damaged or incomplete")
         status == PackageInstaller.STATUS_FAILURE_BLOCKED ->
-            "منع النظام التثبيت (راجع إعدادات الأمان، أو حماية الجهاز من التثبيت)"
+            tr("منع النظام التثبيت (راجع إعدادات الأمان، أو حماية الجهاز من التثبيت)", "The system blocked the installation (check security settings or install protection)")
         raw.isNotBlank() -> raw
-        else -> "سبب غير معروف"
+        else -> tr("سبب غير معروف", "Unknown reason")
     }
 }
 

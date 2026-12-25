@@ -5,7 +5,7 @@
 A fast Android app (نقل سريع) that sends files, apps and game data straight from one phone to another: no internet,
 no account and no file-size limit. One phone shows a QR code, the other scans it.
 
-> The interface of Transfer is in **Arabic** (right to left).
+> The interface of Transfer is in **Arabic and English**: Arabic (right to left) when the phone is set to Arabic, English otherwise.
 
 ## Features
 
@@ -59,7 +59,7 @@ no account and no file-size limit. One phone shows a QR code, the other scans it
 2. **Sender**: tap *Send files* (إرسال ملفات), tick what you want and tap *Send now*. A QR code appears.
 3. **Receiver**: tap *Receive files* (استلام ملفات) and point the camera at the QR code.
 4. The receiver sees what is offered (names and sizes), untick what is not wanted and taps *Receive files*.
-5. Files are saved in `Download/<app name>/` (`Download/نقل سريع/`), in the folders `Apps`, `Videos`, `Audio`, `Images`
+5. Files are saved in `Download/<app name>/` (`Download/نقل سريع/` or `Download/Transfer/`), in the folders `Apps`, `Videos`, `Audio`, `Images`
    and `Files`, and show in the Library. A received app is installed only when you tap *Install* and Android agrees.
 
 The connection stays open after the transfer, so either phone can send more until someone taps *End connection*.
@@ -179,8 +179,9 @@ app/src/test/kotlin/com/mwmods/transfer/core/   tests of core/: loopback transfe
                                                 mid-file, encryption, sessions, resuming...
 ```
 
-The texts of the interface are written directly in the Kotlin files in Arabic; only the app name is in `strings.xml`
-(the folder `Download/<app name>/` takes its name from it). `targetSdk` is 34 on purpose: 35 forces drawing under the
+The texts of the interface are written directly in the Kotlin files, in Arabic and English, through `tr(ar, en)` in
+`L10n.kt`; only the app name is in `strings.xml`. The folder under `Download/` is `نقل سريع` or `Transfer`: an existing one
+is kept. `targetSdk` is 34 on purpose: 35 forces drawing under the
 system bars on Android 15, and the screens do not handle insets.
 
 ### How a transfer works
